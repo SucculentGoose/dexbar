@@ -193,6 +193,7 @@ final class GlucoseMonitorLinux {
     var nextRefreshDate: Date?
     private var isStarting = false
     private var consecutiveStalePolls = 0
+    private var autoConnectAttempts = 0
     /// Set when Dexcom rejects the stored password. Automatic reconnects stay off
     /// until the user connects again, since repeated failed logins can lock the account.
     private var credentialsRejected = false
@@ -251,7 +252,8 @@ final class GlucoseMonitorLinux {
 
     func updateRefreshInterval(_ interval: TimeInterval) {
         refreshInterval = interval
-        if timer != nil {
+        // Without a service the timer is the startup retry, which must not be replaced.
+        if timer != nil, service != nil {
             scheduleTimer(after: currentReading?.date)
         }
     }
@@ -275,11 +277,33 @@ final class GlucoseMonitorLinux {
         let username = defaults.string(forKey: "dexcomUsername") ?? ""
         guard !username.isEmpty else { return }
 #if canImport(CLibSecret)
-        guard let password = SecretServiceStorage.load(key: "password"), !password.isEmpty else { return }
+        guard let password = SecretServiceStorage.load(key: "password"), !password.isEmpty else {
+            // The keyring is often still locked or not running right after login.
+            state = .error("Can't read the saved password yet — will retry")
+            scheduleAutoConnectRetry()
+            onUpdate?()
+            return
+        }
 #else
         guard let password = defaults.string(forKey: "dexcomPasswordFallback"), !password.isEmpty else { return }
 #endif
         await start(username: username, password: password, region: region)
+    }
+
+    /// Retries the startup connection with backoff (10 s, doubling up to 5 min).
+    /// Uses `timer`, so connecting from Settings or stopping cancels the retry.
+    private func scheduleAutoConnectRetry() {
+        let delay = min(10 * pow(2, Double(autoConnectAttempts)), 300)
+        autoConnectAttempts += 1
+        timer?.invalidate()
+        timer = Timer(fire: Date().addingTimeInterval(delay), interval: 0, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                guard self.service == nil else { return }
+                await self.autoConnectIfNeeded()
+            }
+        }
+        RunLoop.main.add(timer!, forMode: .default)
     }
 
     private func scheduleTimer(after lastReadingDate: Date? = nil) {
@@ -338,7 +362,6 @@ final class GlucoseMonitorLinux {
             lastUpdated = Date()
             state = .connected
             evaluateAlerts(reading: reading)
-            evaluateStaleAlert(reading: reading)
             if !(manual && isStale && timer?.isValid == true) {
                 scheduleTimer(after: reading.date)
             }
@@ -351,6 +374,8 @@ final class GlucoseMonitorLinux {
             state = .error(error.localizedDescription)
             scheduleTimer(after: currentReading?.date)
         }
+        // Checked whether or not the fetch worked: an outage is when this matters most.
+        evaluateStaleAlert()
         onUpdate?()
     }
 
@@ -358,18 +383,22 @@ final class GlucoseMonitorLinux {
         let username = defaults.string(forKey: "dexcomUsername") ?? ""
         guard !username.isEmpty else {
             state = .error("Session expired — reconnect in Settings")
+            scheduleTimer(after: currentReading?.date)
             onUpdate?()
             return
         }
+        // The keyring may only be temporarily unavailable, so keep polling and retry later.
 #if canImport(CLibSecret)
         guard let password = SecretServiceStorage.load(key: "password"), !password.isEmpty else {
             state = .error("Session expired — reconnect in Settings")
+            scheduleTimer(after: currentReading?.date)
             onUpdate?()
             return
         }
 #else
         guard let password = defaults.string(forKey: "dexcomPasswordFallback"), !password.isEmpty else {
             state = .error("Session expired — reconnect in Settings")
+            scheduleTimer(after: currentReading?.date)
             onUpdate?()
             return
         }
@@ -433,16 +462,19 @@ final class GlucoseMonitorLinux {
 #endif
     }
 
-    private func evaluateStaleAlert(reading: GlucoseReading) {
+    private func evaluateStaleAlert() {
 #if canImport(CLibNotify)
-        guard alertStaleDataEnabled else { return }
+        // No alert if the user stopped monitoring while a refresh was in flight.
+        guard alertStaleDataEnabled, service != nil || credentialsRejected,
+              let reading = currentReading ?? recentReadings.first else { return }
         let age = Date().timeIntervalSince(reading.date)
         guard age > Self.staleThreshold else { return }
         let minutes = Int(age / 60)
+        let advice = state == .connected ? "Check your sensor." : "DexBar can't get new readings — check your connection."
         LinuxNotificationManager.shared.send(
             type: .staleData,
             title: "No New Readings",
-            body: "Last reading was \(minutes) minutes ago. Check your sensor."
+            body: "Last reading was \(minutes) minutes ago. \(advice)"
         )
 #endif
     }

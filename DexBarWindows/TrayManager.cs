@@ -112,7 +112,10 @@ public class TrayManager : IDisposable
         try
         {
             var attempt = 0;
-            while (true)
+            // If this changes, the user has connected from Settings and these
+            // startup credentials must not replace theirs.
+            var startsBefore = _monitor.SuccessfulStarts;
+            while (_monitor.SuccessfulStarts == startsBefore)
             {
                 try
                 {
@@ -121,13 +124,17 @@ public class TrayManager : IDisposable
                 }
                 catch (DexcomException ex) when (ex.ErrorType == DexcomErrorType.InvalidCredentials)
                 {
-                    System.Windows.Application.Current.Dispatcher.Invoke(OpenSettings);
+                    if (_monitor.SuccessfulStarts == startsBefore)
+                        System.Windows.Application.Current.Dispatcher.Invoke(OpenSettings);
                     return;
                 }
                 catch
                 {
+                    if (_monitor.SuccessfulStarts != startsBefore) return;
+
                     var delay = AutoStartRetryDelaysMs[Math.Min(attempt, AutoStartRetryDelaysMs.Length - 1)];
                     attempt++;
+                    _monitor.ReportConnectFailure($"Can't reach Dexcom — retrying in {delay / 1000}s");
                     await Task.Delay(delay);
                 }
             }

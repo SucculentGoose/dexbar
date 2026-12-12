@@ -5,6 +5,24 @@ All notable changes to DexBar will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed (macOS, Windows, Linux)
+- The "No New Readings" alert now also fires when Dexcom or your network is down, not only when a fetch succeeds with old data
+
+### Fixed (Windows)
+- Alerts that fire together are combined into one notification, so "Dropping Fast" can no longer replace an urgent low
+- A crash or power cut while saving can no longer wipe your reading history, and an unreadable history file is kept as a backup
+- A Credential Manager error while reconnecting no longer crashes the app or stops updates
+- A failed connection at startup now shows an error while retrying, and the retry no longer overrides a connection you make in Settings
+- Quitting while a refresh is running no longer shows an error
+- Readings with an unreadable timestamp are ignored instead of being shown as current
+
+### Fixed (Linux)
+- Updates no longer stop for good when the keyring is locked or not yet running
+- An alert that fails to display is retried on the next refresh instead of being silenced for 15 minutes
+- The updater now unpacks downloads in a private folder that other users on the computer can't tamper with
+
 ## [1.8.3] - 2026-09-30
 
 ### Fixed (macOS, Windows, Linux)
