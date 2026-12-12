@@ -174,7 +174,8 @@ public class DexcomService
                 "Failed to parse glucose readings.", ex);
         }
 
-        return rawReadings.Select(ParseRawReading).ToList();
+        // Readings without a usable timestamp are dropped (matches the Swift version).
+        return rawReadings.Select(ParseRawReading).OfType<GlucoseReading>().ToList();
     }
 
     /// <summary>Clears the stored session ID, forcing re-authentication on next use.</summary>
@@ -244,9 +245,9 @@ public class DexcomService
     private static string StripQuotes(string value) =>
         value.Trim().Trim('"');
 
-    private static GlucoseReading ParseRawReading(DexcomRawReading raw)
+    private static GlucoseReading? ParseRawReading(DexcomRawReading raw)
     {
-        var date = ParseWtTimestamp(raw.WT);
+        if (ParseWtTimestamp(raw.WT) is not DateTime date) return null;
         TrendNameMap.TryGetValue(raw.Trend ?? string.Empty, out var trend);
 
         return new GlucoseReading
@@ -261,14 +262,14 @@ public class DexcomService
     /// <summary>
     /// Parses a Dexcom WT timestamp of the form "Date(1234567890000)" into a UTC DateTime.
     /// </summary>
-    private static DateTime ParseWtTimestamp(string? wt)
+    private static DateTime? ParseWtTimestamp(string? wt)
     {
-        if (wt is null) return DateTime.UtcNow;
+        if (wt is null) return null;
 
         // Extract the numeric milliseconds from "Date(ms)"
         var match = _wtRegex.Match(wt);
         if (!match.Success || !long.TryParse(match.Value, out var ms))
-            return DateTime.UtcNow;
+            return null;
 
         return DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime;
     }

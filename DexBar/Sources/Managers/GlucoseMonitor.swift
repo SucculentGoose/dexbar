@@ -329,7 +329,6 @@ final class GlucoseMonitor {
             lastUpdated = Date()
             state = .connected
             await evaluateAlerts(reading: reading)
-            await evaluateStaleAlert(reading: reading)
             if !(manual && isStale && timer?.isValid == true) {
                 scheduleTimer(after: reading.date)
             }
@@ -342,6 +341,8 @@ final class GlucoseMonitor {
             state = .error(error.localizedDescription)
             scheduleTimer(after: currentReading?.date)
         }
+        // Checked whether or not the fetch worked: an outage is when this matters most.
+        await evaluateStaleAlert()
     }
 
     private func handleSystemWake() async {
@@ -391,15 +392,18 @@ final class GlucoseMonitor {
         }
     }
 
-    private func evaluateStaleAlert(reading: GlucoseReading) async {
-        guard alertStaleDataEnabled else { return }
+    private func evaluateStaleAlert() async {
+        // No alert if the user stopped monitoring while a refresh was in flight.
+        guard alertStaleDataEnabled, service != nil || credentialsRejected,
+              let reading = currentReading ?? recentReadings.first else { return }
         let age = Date().timeIntervalSince(reading.date)
         guard age > Self.staleThreshold else { return }
         let minutes = Int(age / 60)
+        let advice = state == .connected ? "Check your sensor." : "DexBar can't get new readings — check your connection."
         await NotificationManager.shared.send(
             type: .staleData,
             title: "No New Readings",
-            body: "Last reading was \(minutes) minutes ago. Check your sensor."
+            body: "Last reading was \(minutes) minutes ago. \(advice)"
         )
     }
 

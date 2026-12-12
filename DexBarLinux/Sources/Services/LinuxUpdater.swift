@@ -82,10 +82,14 @@ final class LinuxUpdater {
 
         onStatusChange?("Installing v\(version)…")
 
+        // Stage in a private directory that no other user can create or write to
+        guard let tmpDir = Self.makeStagingDirectory() else {
+            onStatusChange?("⚠ Write failed")
+            return
+        }
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
         // Write tar.gz to a temp file
-        let tmpDir   = FileManager.default.temporaryDirectory
-            .appendingPathComponent("dexbar-update-\(version)")
-        try? FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
         let tarFile  = tmpDir.appendingPathComponent("dexbar.tar.gz")
         do {
             try data.write(to: tarFile)
@@ -134,6 +138,8 @@ final class LinuxUpdater {
         }
 
         onStatusChange?("Restarting…")
+        // execv skips the `defer` above, so clean up now
+        try? FileManager.default.removeItem(at: tmpDir)
 
         // Flush any pending notifications, then re-exec the new binary
         try? await Task.sleep(nanoseconds: 500_000_000)
@@ -141,6 +147,20 @@ final class LinuxUpdater {
     }
 
     // MARK: - Helpers
+
+    /// Creates a new, uniquely named directory (mode 0700) under $XDG_RUNTIME_DIR,
+    /// or ~/.cache when that is unset.
+    private static func makeStagingDirectory() -> URL? {
+        let runtimeDir = ProcessInfo.processInfo.environment["XDG_RUNTIME_DIR"] ?? ""
+        let base = runtimeDir.isEmpty
+            ? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".cache").path
+            : runtimeDir
+        try? FileManager.default.createDirectory(atPath: base, withIntermediateDirectories: true)
+
+        var template = Array("\(base)/dexbar-update-XXXXXX".utf8CString)
+        guard let path = mkdtemp(&template) else { return nil }
+        return URL(fileURLWithPath: String(cString: path), isDirectory: true)
+    }
 
     private static func currentBinaryPath() -> String {
         // /proc/self/exe resolves to the real path of the running binary on Linux

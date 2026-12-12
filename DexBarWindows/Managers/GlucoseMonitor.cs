@@ -49,7 +49,7 @@ public class GlucoseMonitor : IDisposable
     private DexcomService? _service;
     private System.Threading.Timer? _timer;
     private string? _username;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     // Serialization lock: ensures only one poll runs at a time and protects
     // _recentReadings mutations.
@@ -80,6 +80,9 @@ public class GlucoseMonitor : IDisposable
 
     /// <summary>Loaded app settings.</summary>
     public AppSettings Settings { get; private set; }
+
+    /// <summary>How many times StartAsync has authenticated successfully.</summary>
+    public int SuccessfulStarts { get; private set; }
 
     // -------------------------------------------------------------------------
     // Callbacks
@@ -242,6 +245,7 @@ public class GlucoseMonitor : IDisposable
         _service = new DexcomService(region);
 
         await AuthenticateWithRetryAsync(username, password);
+        SuccessfulStarts++;
 
         // Fire an initial poll immediately (288 readings), then switch to incremental.
         _ = Task.Run(async () =>
@@ -294,12 +298,26 @@ public class GlucoseMonitor : IDisposable
         ScheduleTimerFromLastReading();
     }
 
+    /// <summary>
+    /// Shows a failed connection attempt as an error and raises the stale-data
+    /// alert if the last known reading is too old.
+    /// </summary>
+    public void ReportConnectFailure(string message) =>
+        PostToUi(() =>
+        {
+            State = new MonitorState.Error(message);
+            NotifyUpdate();
+            EvaluateStaleAlert();
+        });
+
     // -------------------------------------------------------------------------
     // Timer scheduling
     // -------------------------------------------------------------------------
 
     private void ScheduleTimer(TimeSpan dueTime)
     {
+        if (_disposed) return;
+
         NextRefreshDate = DateTime.UtcNow + dueTime;
         _timer?.Dispose();
         _timer = new System.Threading.Timer(
@@ -337,7 +355,19 @@ public class GlucoseMonitor : IDisposable
 
     private async Task TimerTickAsync()
     {
-        await PollAsync(isInitial: false);
+        // Runs as an async void timer callback: an escaped exception would end the process.
+        try
+        {
+            await PollAsync(isInitial: false);
+        }
+        catch (Exception ex)
+        {
+            PostToUi(() =>
+            {
+                State = new MonitorState.Error(ex.Message);
+                NotifyUpdate();
+            });
+        }
         ScheduleTimerFromLastReading();
     }
 
@@ -355,10 +385,11 @@ public class GlucoseMonitor : IDisposable
     /// <returns>True if the poll produced a reading newer than the current one.</returns>
     private async Task<bool> PollAsync(bool isInitial, bool isManual = false)
     {
-        if (_service is null) return false;
+        if (_disposed || _service is null) return false;
 
         // Prevent concurrent polls
         if (!await _pollLock.WaitAsync(0)) return false;
+        var succeeded = false;
         try
         {
             PostToUi(() =>
@@ -389,7 +420,11 @@ public class GlucoseMonitor : IDisposable
                     return false;
                 }
 
-                var password = CredentialStorage.LoadPassword();
+                // LoadPassword can throw, and the sibling catch below wouldn't see it.
+                string? password;
+                try { password = CredentialStorage.LoadPassword(); }
+                catch (Exception) { password = null; }
+
                 if (password is null)
                 {
                     PostToUi(() =>
@@ -464,10 +499,14 @@ public class GlucoseMonitor : IDisposable
                     EvaluateAlerts(latest);
             });
 
+            succeeded = true;
             return !isStale;
         }
         finally
         {
+            // A successful poll checks staleness in EvaluateAlerts; failed ones must too.
+            if (!succeeded)
+                PostToUi(EvaluateStaleAlert);
             _pollLock.Release();
         }
     }
@@ -544,28 +583,32 @@ public class GlucoseMonitor : IDisposable
 
     private void EvaluateAlerts(GlucoseReading reading)
     {
+        // The tray icon shows one balloon at a time, so everything due now is
+        // collected and sent as a single notification.
+        var due = new List<(string Title, string Message)>();
+
         // Level alerts — mutually exclusive, checked in priority order
         if (reading.Value < Settings.AlertUrgentLowThresholdMgdL && Settings.AlertUrgentLowEnabled)
         {
-            TryFireAlert("UrgentLow",
+            TryQueueAlert(due, "UrgentLow",
                 "Urgent Low Alert",
                 $"Glucose is {reading.DisplayValue(Settings.Unit)} {reading.Trend.Arrow()} (Urgent Low)");
         }
         else if (reading.Value < Settings.AlertLowThresholdMgdL && Settings.AlertLowEnabled)
         {
-            TryFireAlert("Low",
+            TryQueueAlert(due, "Low",
                 "Low Alert",
                 $"Glucose is {reading.DisplayValue(Settings.Unit)} {reading.Trend.Arrow()} (Low)");
         }
         else if (reading.Value > Settings.AlertUrgentHighThresholdMgdL && Settings.AlertUrgentHighEnabled)
         {
-            TryFireAlert("UrgentHigh",
+            TryQueueAlert(due, "UrgentHigh",
                 "Urgent High Alert",
                 $"Glucose is {reading.DisplayValue(Settings.Unit)} {reading.Trend.Arrow()} (Urgent High)");
         }
         else if (reading.Value > Settings.AlertHighThresholdMgdL && Settings.AlertHighEnabled)
         {
-            TryFireAlert("High",
+            TryQueueAlert(due, "High",
                 "High Alert",
                 $"Glucose is {reading.DisplayValue(Settings.Unit)} {reading.Trend.Arrow()} (High)");
         }
@@ -573,28 +616,54 @@ public class GlucoseMonitor : IDisposable
         // Trend alerts — independent of level alerts
         if (reading.Trend.IsRisingFast() && Settings.AlertRisingFastEnabled)
         {
-            TryFireAlert("RisingFast",
+            TryQueueAlert(due, "RisingFast",
                 "Rising Fast",
                 "Glucose is rising quickly");
         }
 
         if (reading.Trend.IsDroppingFast() && Settings.AlertDroppingFastEnabled)
         {
-            TryFireAlert("DroppingFast",
+            TryQueueAlert(due, "DroppingFast",
                 "Dropping Fast",
                 "Glucose is dropping quickly");
         }
 
         // Stale data alert
+        QueueStaleAlert(due);
+
+        SendAlerts(due);
+    }
+
+    /// <summary>Stale-data check for failed polls. Must be called on the UI thread.</summary>
+    private void EvaluateStaleAlert()
+    {
+        // With no reading at all there is nothing to call stale.
+        if (CurrentReading is null) return;
+
+        var due = new List<(string Title, string Message)>();
+        QueueStaleAlert(due);
+        SendAlerts(due);
+    }
+
+    private void QueueStaleAlert(List<(string Title, string Message)> due)
+    {
         if (IsStale && Settings.AlertStaleDataEnabled)
         {
-            TryFireAlert("StaleData",
+            TryQueueAlert(due, "StaleData",
                 "Stale Data",
                 "No readings in 20 minutes");
         }
     }
 
-    private void TryFireAlert(string key, string title, string message)
+    /// <summary>Sends the queued alerts as one notification, titled by the first (highest priority).</summary>
+    private void SendAlerts(List<(string Title, string Message)> due)
+    {
+        if (due.Count == 0) return;
+        OnAlert?.Invoke(due[0].Title, string.Join("\n", due.Select(a => a.Message)));
+    }
+
+    private void TryQueueAlert(
+        List<(string Title, string Message)> due, string key, string title, string message)
     {
         var now = DateTime.UtcNow;
 
@@ -605,7 +674,7 @@ public class GlucoseMonitor : IDisposable
         }
 
         _alertCooldowns[key] = now;
-        OnAlert?.Invoke(title, message);
+        due.Add((title, message));
     }
 
     // -------------------------------------------------------------------------
@@ -638,10 +707,17 @@ public class GlucoseMonitor : IDisposable
 
             CurrentReading = RecentReadings.Count > 0 ? RecentReadings[0] : null;
         }
-        catch
+        catch (Exception ex)
         {
-            // Non-fatal: start with empty readings
+            // Non-fatal: start with empty readings, but keep the unreadable file
+            // so the next save doesn't overwrite the history in it.
             RecentReadings = [];
+            System.Diagnostics.Trace.WriteLine($"Failed to load readings: {ex}");
+            try { File.Move(ReadingsPath, ReadingsPath + ".bak", overwrite: true); }
+            catch (Exception moveEx)
+            {
+                System.Diagnostics.Trace.WriteLine($"Failed to back up readings: {moveEx}");
+            }
         }
     }
 
@@ -662,11 +738,15 @@ public class GlucoseMonitor : IDisposable
             }).ToList();
 
             var json = JsonSerializer.Serialize(persisted, JsonOptions);
-            File.WriteAllText(ReadingsPath, json);
+            // Write a temp file and swap it in, so a crash can't leave a truncated history.
+            var tempPath = ReadingsPath + ".tmp";
+            File.WriteAllText(tempPath, json);
+            File.Move(tempPath, ReadingsPath, overwrite: true);
         }
-        catch
+        catch (Exception ex)
         {
             // Non-fatal: disk save failure should not crash the app
+            System.Diagnostics.Trace.WriteLine($"Failed to save readings: {ex}");
         }
     }
 
@@ -676,7 +756,7 @@ public class GlucoseMonitor : IDisposable
 
     /// <summary>Posts an action back to the captured UI synchronization context.</summary>
     private void PostToUi(Action action) =>
-        _syncContext.Post(_ => action(), null);
+        _syncContext.Post(_ => { if (!_disposed) action(); }, null);
 
     /// <summary>Fires OnUpdate. Must be called from the UI thread (inside PostToUi).</summary>
     private void NotifyUpdate() => OnUpdate?.Invoke();
@@ -692,7 +772,7 @@ public class GlucoseMonitor : IDisposable
 
         _timer?.Dispose();
         _timer = null;
-        _pollLock.Dispose();
+        // _pollLock is deliberately not disposed: a poll still in flight will release it.
         _service?.ClearSession();
         GC.SuppressFinalize(this);
     }

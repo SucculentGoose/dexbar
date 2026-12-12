@@ -24,7 +24,6 @@ final class LinuxNotificationManager: @unchecked Sendable {
             lock.unlock()
             return
         }
-        lastNotified[type.rawValue] = now
         lock.unlock()
 
         let notification = notify_notification_new(title, body, urgent ? "dialog-warning" : "dialog-information")
@@ -32,10 +31,15 @@ final class LinuxNotificationManager: @unchecked Sendable {
             notify_notification_set_urgency(notification, NOTIFY_URGENCY_CRITICAL)
         }
         var gerror: UnsafeMutablePointer<GError>? = nil
-        notify_notification_show(notification, &gerror)
+        let shown = notify_notification_show(notification, &gerror)
         if let err = gerror {
             fputs("Notification error: \(String(cString: err.pointee.message))\n", stderr)
             g_error_free(err)
+        } else if shown != 0 {
+            // Start the cooldown only once delivered, so a failed alert is retried on the next poll.
+            lock.lock()
+            lastNotified[type.rawValue] = now
+            lock.unlock()
         }
         g_object_unref(notification)
     }
