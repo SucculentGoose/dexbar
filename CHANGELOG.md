@@ -5,6 +5,12 @@ All notable changes to DexBar will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.0] - 2026-12-12
+
+### Added (KDE Plasma)
+- The widget now checks for updates daily and can install them itself: click **Install** in the popup, then **Restart Plasma**. Downloads are checked against a SHA-256 checksum before they're installed. You can turn off update checks in the widget settings
+- Existing widgets can't update themselves to this version, so install it by hand once (see the README). Later versions install from the widget
+
 ## [1.8.4] - 2026-12-12
 
 ### Fixed (macOS, Windows, Linux)
