@@ -18,10 +18,15 @@ PlasmaExtras.Representation {
     property bool useMmol: Plasmoid.configuration.useMmol
     property var lastRefreshMs: 0
     property var nextRefreshMs: 0
+    property string updateState: "idle"
+    property string updateVersion: ""
+    property string updateMessage: ""
 
     signal loginRequested(string username, string password, string region)
     signal refreshRequested()
     signal disconnectRequested()
+    signal installUpdateRequested()
+    signal restartPlasmaRequested()
 
     implicitWidth: Kirigami.Units.gridUnit * 16
     implicitHeight: contentColumn.implicitHeight + Kirigami.Units.largeSpacing * 2
@@ -72,6 +77,56 @@ PlasmaExtras.Representation {
             margins: Kirigami.Units.smallSpacing
         }
         spacing: Kirigami.Units.smallSpacing
+
+        // ── Update banner
+        RowLayout {
+            visible: root.updateState !== "idle"
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+
+            Kirigami.Icon {
+                source: root.updateState === "failed" ? "dialog-warning" : "system-software-update"
+                Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                Layout.preferredHeight: Kirigami.Units.iconSizes.small
+            }
+
+            PlasmaComponents3.Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                color: root.updateState === "failed" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
+                text: {
+                    switch (root.updateState) {
+                    case "available":  return "DexBar " + root.updateVersion + " is available"
+                    case "installing": return "Installing " + root.updateVersion + "…"
+                    case "installed":  return "Updated to " + root.updateVersion + ". Restart Plasma to use it."
+                    case "failed":     return "Update failed: " + root.updateMessage
+                    }
+                    return ""
+                }
+            }
+
+            PlasmaComponents3.Button {
+                visible: root.updateState === "available" || root.updateState === "failed"
+                text: root.updateState === "failed" ? "Retry" : "Install"
+                icon.name: "download"
+                onClicked: root.installUpdateRequested()
+            }
+
+            PlasmaComponents3.BusyIndicator {
+                visible: root.updateState === "installing"
+                running: visible
+                Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                Layout.preferredHeight: Kirigami.Units.iconSizes.small
+            }
+
+            PlasmaComponents3.Button {
+                visible: root.updateState === "installed"
+                text: "Restart Plasma"
+                icon.name: "view-refresh"
+                onClicked: root.restartPlasmaRequested()
+            }
+        }
 
         // ── Error banner
         PlasmaComponents3.Label {

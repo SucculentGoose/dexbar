@@ -238,6 +238,8 @@ kpackagetool6 --install org.kde.plasma.dexbar.plasmoid --type Plasma/Applet
 
 **First launch:** Click the widget in the panel → enter your Dexcom Share credentials → Connect.
 
+**Updates:** The widget checks for a new release once a day. When one is out, click **Install** in the popup, then **Restart Plasma** to load it. The download's SHA-256 checksum is verified before it's installed. This needs `curl`, and the widget must be installed for your user (the default for both install methods above). You can turn off update checks in the widget settings.
+
 **Requirements:** KDE Plasma 6.0+, `org.kde.notification` (included in `plasma-workspace`)
 
 > **Note:** Credentials are stored in your Plasma configuration file (`~/.config/plasma-org.kde.plasma.desktop-appletsrc`). Consider restricting file permissions (`chmod 600`) or using a dedicated Dexcom Share account.

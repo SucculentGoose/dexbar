@@ -37,5 +37,8 @@
         <entry name="alertUrgentLowMgdl" type="Int">
             <default>55</default>
         </entry>
+        <entry name="checkForUpdates" type="Bool">
+            <default>true</default>
+        </entry>
     </group>
 </kcfg>

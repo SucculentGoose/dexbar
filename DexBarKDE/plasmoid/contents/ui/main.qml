@@ -2,7 +2,9 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.notification 1.0
+import org.kde.plasma.plasma5support as P5Support
 import "../code/dexcom.js" as Dexcom
+import "../code/updater.js" as Updater
 
 PlasmoidItem {
     id: root
@@ -22,6 +24,14 @@ PlasmoidItem {
     property var lastRefreshMs: 0            // timestamp of last successful fetch
     property var nextRefreshMs: 0            // timestamp of next scheduled fetch
     property bool _initialFetchDone: false
+
+    // ── Update state ───────────────────────────────────────────────────────
+    // "idle" | "available" | "installing" | "installed" | "failed"
+    property string updateState: "idle"
+    property string updateVersion: ""
+    property string updateMessage: ""
+    property var _latestRelease: null        // { version, url, sha256 } from appcast-kde.xml
+    property string _notifiedUpdateVersion: ""
 
     // ── Representations ────────────────────────────────────────────────────
     compactRepresentation: CompactRepresentation {
@@ -45,6 +55,11 @@ PlasmoidItem {
         onLoginRequested: function(u, p, r) { root.login(u, p, r) }
         onRefreshRequested: root.fetchReadings()
         onDisconnectRequested: root.disconnect()
+        updateState: root.updateState
+        updateVersion: root.updateVersion
+        updateMessage: root.updateMessage
+        onInstallUpdateRequested: root.installUpdate()
+        onRestartPlasmaRequested: root.restartPlasma()
     }
 
     // ── Polling timer ──────────────────────────────────────────────────────
@@ -62,12 +77,53 @@ PlasmoidItem {
         }
     }
 
+    // ── Update checks: shortly after start, then daily ─────────────────────
+    Timer {
+        id: updateTimer
+        interval: 60 * 1000
+        repeat: true
+        running: Plasmoid.configuration.checkForUpdates
+        onTriggered: {
+            interval = 24 * 60 * 60 * 1000
+            root.checkForUpdates()
+        }
+    }
+
+    // Runs the install and restart shell commands; reports exit code and output.
+    P5Support.DataSource {
+        id: shell
+        engine: "executable"
+        connectedSources: []
+        onNewData: function(source, data) {
+            disconnectSource(source)
+            if (source !== root._installCommand) return
+            if (data["exit code"] === 0) {
+                root.updateState = "installed"
+                root.updateMessage = ""
+            } else {
+                root.updateState = "failed"
+                const err = String(data["stderr"] || data["stdout"] || "").trim()
+                root.updateMessage = err.split("\n").pop() || ("Exit code " + data["exit code"])
+            }
+        }
+    }
+    property string _installCommand: ""
+
     // ── Notifications ──────────────────────────────────────────────────────
     Notification {
         id: glucoseNotification
         componentName: "plasma_workspace"
         eventId: "notification"
         urgency: Notification.NormalUrgency
+    }
+
+    Notification {
+        id: updateNotification
+        componentName: "plasma_workspace"
+        eventId: "notification"
+        title: "DexBar Update Available"
+        iconName: "system-software-update"
+        urgency: Notification.LowUrgency
     }
 
     // ── Lifecycle ──────────────────────────────────────────────────────────
@@ -159,6 +215,42 @@ PlasmoidItem {
         root.nextRefreshMs = 0
         root._initialFetchDone = false
         pollTimer.stop()
+    }
+
+    function checkForUpdates() {
+        if (root.updateState === "installing" || root.updateState === "installed") return
+        const current = Plasmoid.metaData.version
+        if (!current) return
+        Updater.fetchLatest(function(release) {
+            if (!release || !Updater.isNewer(release.version, current)) return
+            if (root.updateState === "installing" || root.updateState === "installed") return
+            root._latestRelease = release
+            root.updateVersion = release.version
+            root.updateState = "available"
+            root.updateMessage = ""
+            if (root._notifiedUpdateVersion !== release.version) {
+                root._notifiedUpdateVersion = release.version
+                updateNotification.text = "DexBar " + release.version + " is available. Open the widget to install it."
+                updateNotification.sendEvent()
+            }
+        })
+    }
+
+    function installUpdate() {
+        const cmd = Updater.installCommand(root._latestRelease)
+        if (!cmd) {
+            root.updateState = "failed"
+            root.updateMessage = "Update information is invalid."
+            return
+        }
+        root.updateState = "installing"
+        root.updateMessage = ""
+        root._installCommand = cmd
+        shell.connectSource(cmd)
+    }
+
+    function restartPlasma() {
+        shell.connectSource(Updater.RESTART_COMMAND)
     }
 
     // ── Private helpers ────────────────────────────────────────────────────

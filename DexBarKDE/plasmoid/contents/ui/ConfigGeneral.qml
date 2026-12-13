@@ -16,6 +16,7 @@ KCM.SimpleKCM {
     property alias cfg_alertLowMgdl: lowAlertSpin.value
     property alias cfg_alertUrgentHighMgdl: urgentHighSpin.value
     property alias cfg_alertUrgentLowMgdl: urgentLowSpin.value
+    property alias cfg_checkForUpdates: updatesCheckbox.checked
     property string cfg_region
 
     Kirigami.FormLayout {
@@ -94,6 +95,17 @@ KCM.SimpleKCM {
             Kirigami.FormData.label: "Urgent High (mg/dL):"
             from: 180; to: 400; stepSize: 1
             enabled: alertsCheckbox.checked
+        }
+
+        Kirigami.Separator {
+            Kirigami.FormData.isSection: true
+            Kirigami.FormData.label: "Updates"
+        }
+
+        QQC2.CheckBox {
+            id: updatesCheckbox
+            Kirigami.FormData.label: "Updates:"
+            text: "Check for updates daily"
         }
 
         Kirigami.Separator {}
