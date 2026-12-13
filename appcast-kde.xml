@@ -5,6 +5,18 @@
         <link>https://github.com/SucculentGoose/dexbar</link>
         <description>DexBar KDE Plasma widget releases</description>
         <language>en</language>
+        <item>
+            <title>DexBar KDE 1.9.0</title>
+            <pubDate>Sun, 13 Dec 2026 03:22:05 +0000</pubDate>
+            <sparkle:version>1.9.0</sparkle:version>
+            <sparkle:shortVersionString>1.9.0</sparkle:shortVersionString>
+            <enclosure
+                url="https://github.com/SucculentGoose/dexbar/releases/download/v1.9.0/org.kde.plasma.dexbar-v1.9.0.plasmoid"
+                length="1224811"
+                sha256="cb8288231135ec5b42eb2b21264876a77ccc9d1d695cc4b1eb6b28ab2dcec9b5"
+                type="application/zip"
+            />
+        </item>
         <!-- KDE releases are added here automatically by the GitHub Actions release workflow -->
     </channel>
 </rss>

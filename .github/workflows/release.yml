@@ -486,7 +486,6 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add appcast-kde.xml
           git commit -m "chore: update kde appcast for v${{ env.APP_VERSION }}"
-          git stash
-          git pull --rebase origin main
-          git stash pop
+          # --autostash: the metadata.json stamp may or may not have changed anything
+          git pull --rebase --autostash origin main
           git push origin HEAD:main
