@@ -356,6 +356,19 @@
                 sparkle:edSignature="//8ilWZlyHrYDUmuJmLRsPRe477DlA7ITNa1YQX4iuS6d3VN3OW+PIGUmIopZNPR939pAbNqQZVnYR1GnhQeCw=="
             />
         </item>
+        <item>
+            <title>DexBar 1.9.1</title>
+            <pubDate>Mon, 14 Dec 2026 12:50:36 +0000</pubDate>
+            <sparkle:version>1.9.1</sparkle:version>
+            <sparkle:shortVersionString>1.9.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure
+                url="https://github.com/SucculentGoose/dexbar/releases/download/v1.9.1/DexBar-v1.9.1.zip"
+                length="4179182"
+                type="application/octet-stream"
+                sparkle:edSignature="b0iLFXdIHCyvvn572YKexjMVeTIZhw/pGz45IN7PHWTAAUsBt5hoPqW45CFJD5DR3QGP1SYdk6umr6nZ5xHPDg=="
+            />
+        </item>
         <!-- Releases are added here automatically by the GitHub Actions release workflow -->
     </channel>
 </rss>
