@@ -474,6 +474,21 @@ public class GlucoseMonitor : IDisposable
                 return false;
             }
 
+            // Nothing came back (sensor warm-up, signal loss): not a successful poll,
+            // so don't mark it live or alert again on an old stored reading.
+            if (fetched.Count == 0)
+            {
+                // Keep backing off, as for any poll without a new reading.
+                if (!isManual)
+                    _consecutiveStalePolls++;
+                PostToUi(() =>
+                {
+                    State = new MonitorState.Error("No recent readings");
+                    NotifyUpdate();
+                });
+                return false;
+            }
+
             var merged = MergeReadings(fetched, out var added);
             if (added > 0)
                 SaveReadingsToDisk(merged);

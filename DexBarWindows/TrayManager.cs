@@ -78,6 +78,13 @@ public class TrayManager : IDisposable
         _updateChecker.UpdateAvailable += OnUpdateAvailable;
         _updateChecker.Start();
 
+        AppSettings.SaveFailed = message => HandleAlert("Settings not saved", message);
+        if (_monitor.Settings.WasReset)
+        {
+            HandleAlert("Settings were reset",
+                "The settings file couldn't be read. Check your username and alert thresholds.");
+        }
+
         AutoStart();
     }
 
@@ -217,7 +224,9 @@ public class TrayManager : IDisposable
         {
             var url = _pendingUpdateUrl;
             _pendingUpdateUrl = null;
-            await UpdateChecker.DownloadAndLaunchInstallerAsync(url);
+            // async void: an escaped exception would reach the fatal error handler.
+            try { await UpdateChecker.DownloadAndLaunchInstallerAsync(url); }
+            catch (Exception ex) { System.Diagnostics.Trace.WriteLine($"Update failed: {ex}"); }
         }
     }
 

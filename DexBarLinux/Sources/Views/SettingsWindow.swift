@@ -50,7 +50,11 @@ final class SettingsWindow {
 
     func updateStatus() {
         guard let monitor else { return }
-        gtk_label_set_text(asLabel(connectionStatusLabel), monitor.state.statusText)
+        var status = monitor.state.statusText
+        if monitor.unsavedPassword != nil {
+            status += "\nPassword couldn't be saved to the keyring"
+        }
+        gtk_label_set_text(asLabel(connectionStatusLabel), status)
     }
 
     // MARK: - Window construction
@@ -304,7 +308,7 @@ final class SettingsWindow {
         gtk_check_button_set_active(asCheck(droppingFastCheck), monitor.alertDroppingFastEnabled ? 1 : 0)
         gtk_check_button_set_active(asCheck(staleDataCheck), monitor.alertStaleDataEnabled ? 1 : 0)
 
-        gtk_label_set_text(asLabel(connectionStatusLabel), monitor.state.statusText)
+        updateStatus()
     }
 
     private func handleConnect() {
@@ -320,7 +324,7 @@ final class SettingsWindow {
             password = typedPassword
         } else {
 #if canImport(CLibSecret)
-            guard let saved = SecretServiceStorage.load(key: "password"), !saved.isEmpty else {
+            guard let saved = monitor.unsavedPassword ?? SecretServiceStorage.load(key: "password"), !saved.isEmpty else {
                 gtk_label_set_text(asLabel(connectionStatusLabel), "Enter username and password")
                 return
             }
@@ -344,7 +348,8 @@ final class SettingsWindow {
 
         if !typedPassword.isEmpty {
 #if canImport(CLibSecret)
-            _ = SecretServiceStorage.save(key: "password", value: password)
+            let stored = SecretServiceStorage.save(key: "password", value: password)
+            monitor.unsavedPassword = stored ? nil : password
 #else
             UserDefaults.standard.set(password, forKey: "dexcomPasswordFallback")
 #endif

@@ -5,6 +5,20 @@ All notable changes to DexBar will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed (macOS, Linux)
+- If Dexcom keeps rejecting a new session, DexBar now waits for the next refresh instead of logging in again every few seconds
+- Disconnecting or reconnecting while DexBar is signing back in is no longer undone
+
+### Fixed (Windows)
+- Cancelling the update installer's permission prompt no longer shows a fatal error
+- When Dexcom has no recent readings, DexBar now says so instead of showing an old reading as live and repeating its alerts
+- A crash or power cut while saving can no longer wipe your settings. If the settings file can't be read, it's kept as a backup and you're told the settings were reset
+
+### Fixed (Linux)
+- If your password can't be saved to the keyring, DexBar now warns you and remembers it until you quit
+
 ## [1.9.0] - 2026-12-12
 
 ### Added (KDE Plasma)
