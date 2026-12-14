@@ -137,6 +137,17 @@
                 type="application/octet-stream"
             />
         </item>
+        <item>
+            <title>DexBar Linux 1.9.1</title>
+            <pubDate>Mon, 14 Dec 2026 12:52:10 +0000</pubDate>
+            <sparkle:version>1.9.1</sparkle:version>
+            <sparkle:shortVersionString>1.9.1</sparkle:shortVersionString>
+            <enclosure
+                url="https://github.com/SucculentGoose/dexbar/releases/download/v1.9.1/dexbar-linux-x86_64-v1.9.1.tar.gz"
+                length="1535880"
+                type="application/octet-stream"
+            />
+        </item>
         <!-- Linux releases are added here automatically by the GitHub Actions release workflow -->
     </channel>
 </rss>
