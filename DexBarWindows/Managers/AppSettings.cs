@@ -82,12 +82,24 @@ public class AppSettings
     public string? DexcomUsername { get; set; }
 
     // -------------------------------------------------------------------------
+    // Persistence status (not saved)
+    // -------------------------------------------------------------------------
+
+    /// <summary>True if the settings file couldn't be read and defaults were loaded instead.</summary>
+    [JsonIgnore]
+    public bool WasReset { get; private set; }
+
+    /// <summary>Fired with the error message when Save() fails.</summary>
+    public static Action<string>? SaveFailed { get; set; }
+
+    // -------------------------------------------------------------------------
     // Persistence
     // -------------------------------------------------------------------------
 
     /// <summary>
     /// Loads settings from %APPDATA%\DexBar\settings.json.
     /// Returns a default-initialized instance if the file doesn't exist or cannot be parsed.
+    /// An unreadable file is kept as settings.json.bak.
     /// </summary>
     public static AppSettings Load()
     {
@@ -100,10 +112,17 @@ public class AppSettings
             return JsonSerializer.Deserialize<AppSettings>(json, JsonOptions)
                    ?? new AppSettings();
         }
-        catch
+        catch (Exception ex)
         {
-            // Return defaults if the file is corrupt or unreadable.
-            return new AppSettings();
+            // Return defaults if the file is corrupt or unreadable, but keep the file
+            // so the next save doesn't overwrite it.
+            System.Diagnostics.Trace.WriteLine($"Failed to load settings: {ex}");
+            try { File.Move(SettingsPath, SettingsPath + ".bak", overwrite: true); }
+            catch (Exception moveEx)
+            {
+                System.Diagnostics.Trace.WriteLine($"Failed to back up settings: {moveEx}");
+            }
+            return new AppSettings { WasReset = true };
         }
     }
 
@@ -113,11 +132,22 @@ public class AppSettings
     /// </summary>
     public void Save()
     {
-        var dir = Path.GetDirectoryName(SettingsPath)!;
-        Directory.CreateDirectory(dir);
+        try
+        {
+            var dir = Path.GetDirectoryName(SettingsPath)!;
+            Directory.CreateDirectory(dir);
 
-        var json = JsonSerializer.Serialize(this, JsonOptions);
-        File.WriteAllText(SettingsPath, json);
+            var json = JsonSerializer.Serialize(this, JsonOptions);
+            // Write a temp file and swap it in, so a crash can't leave truncated settings.
+            var tempPath = SettingsPath + ".tmp";
+            File.WriteAllText(tempPath, json);
+            File.Move(tempPath, SettingsPath, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.WriteLine($"Failed to save settings: {ex}");
+            SaveFailed?.Invoke(ex.Message);
+        }
     }
 
     // -------------------------------------------------------------------------

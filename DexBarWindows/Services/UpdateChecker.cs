@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Timer = System.Timers.Timer;
@@ -86,14 +87,32 @@ public class UpdateChecker : IDisposable
         catch
         {
             // If download fails, open the URL in the browser as fallback
-            Process.Start(new ProcessStartInfo(downloadUrl) { UseShellExecute = true });
+            TryStart(downloadUrl);
             return;
         }
 
         // Launch installer and exit so it can replace files
-        Process.Start(new ProcessStartInfo(tempPath) { UseShellExecute = true });
+        if (!TryStart(tempPath)) return;
         System.Windows.Application.Current.Dispatcher.Invoke(() =>
             System.Windows.Application.Current.Shutdown());
+    }
+
+    /// <summary>
+    /// Opens a file or URL with the shell. Returns false if it was cancelled (e.g. at the
+    /// UAC prompt) or blocked.
+    /// </summary>
+    private static bool TryStart(string target)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+            return true;
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+            Trace.WriteLine($"Failed to start update: {ex}");
+            return false;
+        }
     }
 
     private static int CompareVersions(string a, string b)

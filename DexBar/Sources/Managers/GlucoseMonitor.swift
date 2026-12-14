@@ -126,6 +126,8 @@ final class GlucoseMonitor {
     private var timer: Timer?
     var nextRefreshDate: Date?
     private var isStarting = false
+    /// Bumped by start() and stop() so a re-auth loop that was sleeping can tell it is obsolete.
+    private var sessionGeneration = 0
     private var consecutiveStalePolls = 0
     /// Set when Dexcom rejects the stored password. Automatic reconnects stay off
     /// until the user connects again, since repeated failed logins can lock the account.
@@ -225,6 +227,7 @@ final class GlucoseMonitor {
         guard !isStarting else { return }
         isStarting = true
         defer { isStarting = false }
+        sessionGeneration += 1
         consecutiveStalePolls = 0
         credentialsRejected = false
         service = DexcomService(region: region)
@@ -244,6 +247,7 @@ final class GlucoseMonitor {
     }
 
     func stop() {
+        sessionGeneration += 1
         timer?.invalidate()
         timer = nil
         nextRefreshDate = nil
@@ -299,7 +303,7 @@ final class GlucoseMonitor {
         RunLoop.main.add(timer!, forMode: .common)
     }
 
-    private func refresh(initialLoad: Bool = false, manual: Bool = false) async {
+    private func refresh(initialLoad: Bool = false, manual: Bool = false, afterReauth: Bool = false) async {
         guard let service else { return }
         state = .loading
         // After a sleep or outage, request enough readings to fill the gap.
@@ -333,7 +337,14 @@ final class GlucoseMonitor {
                 scheduleTimer(after: reading.date)
             }
         } catch DexcomError.sessionExpired, DexcomError.invalidCredentials {
-            await reAuthenticateIfPossible()
+            if afterReauth {
+                // Login just worked but the session is still rejected. Logging in again
+                // straight away would loop, so wait for the next scheduled refresh.
+                state = .error("Dexcom rejected the new session — will retry later")
+                scheduleTimer()
+            } else {
+                await reAuthenticateIfPossible()
+            }
         } catch DexcomError.serverError(let code) where code == 429 {
             state = .error("Rate limited by Dexcom — will retry soon")
             scheduleTimer()
@@ -356,6 +367,9 @@ final class GlucoseMonitor {
     }
 
     private func reAuthenticateIfPossible() async {
+        // Disconnected while the failing request was in flight.
+        guard service != nil else { return }
+        let generation = sessionGeneration
         let username = defaults.string(forKey: "dexcomUsername") ?? ""
         let regionRaw = defaults.string(forKey: "dexcomRegion") ?? DexcomRegion.us.rawValue
         guard !username.isEmpty,
@@ -372,11 +386,16 @@ final class GlucoseMonitor {
         let delays: [UInt64] = [3_000_000_000, 5_000_000_000, 10_000_000_000]
         for (attempt, delay) in delays.enumerated() {
             try? await Task.sleep(nanoseconds: delay)
+            // The user disconnected or reconnected while we were waiting.
+            guard generation == sessionGeneration else { return }
             do {
                 service = DexcomService(region: region)
                 state = .loading
                 try await service?.authenticate(username: username, password: password)
-                await refresh(initialLoad: false)
+                guard generation == sessionGeneration else { return }
+                await refresh(initialLoad: false, afterReauth: true)
+                return
+            } catch _ where generation != sessionGeneration {
                 return
             } catch DexcomError.invalidCredentials {
                 stopPolling(credentialsError: "Dexcom rejected the saved password — reconnect in Settings")
