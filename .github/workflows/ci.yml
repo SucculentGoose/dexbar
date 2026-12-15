@@ -31,13 +31,15 @@ jobs:
 
       - name: Install Swift
         run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libcurl4-openssl-dev
           curl -fsSLO "https://download.swift.org/swiftly/linux/swiftly-$(uname -m).tar.gz"
           tar zxf "swiftly-$(uname -m).tar.gz"
           ./swiftly init --quiet-shell-followup --assume-yes --skip-install
           . "${SWIFTLY_HOME_DIR:-$HOME/.local/share/swiftly}/env.sh"
           swiftly install --use 6.0
           echo "${SWIFTLY_BIN_DIR:-$HOME/.local/share/swiftly/bin}" >> "$GITHUB_PATH"
-          rm -f swiftly "swiftly-$(uname -m).tar.gz"
+          rm -f swiftly "swiftly-$(uname -m).tar.gz" .swift-version
           swift --version
 
       - name: Install GTK dependencies
