@@ -24,6 +24,10 @@ PlasmoidItem {
     property var lastRefreshMs: 0            // timestamp of last successful fetch
     property var nextRefreshMs: 0            // timestamp of next scheduled fetch
     property bool _initialFetchDone: false
+    property bool _loginInFlight: false
+    property string _memUser: ""             // popup credentials, memory only (never saved)
+    property string _memPass: ""
+    property string _memRegion: "US"
 
     // ── Update state ───────────────────────────────────────────────────────
     // "idle" | "available" | "installing" | "installed" | "failed"
@@ -150,6 +154,13 @@ PlasmoidItem {
     // ── Public functions ───────────────────────────────────────────────────
 
     function login(username, password, region) {
+        // Avoid parallel logins (each failed one counts toward Dexcom account lockout)
+        if (root._loginInFlight) return
+        root._loginInFlight = true
+        // Keep popup credentials in memory only so an expired session can re-authenticate
+        root._memUser = username
+        root._memPass = password
+        root._memRegion = region
         root._baseUrl = Dexcom.BASE_URLS[region] || Dexcom.BASE_URLS["US"]
         // _initialFetchDone is left alone so re-logins after an expired session fetch
         // only new readings; disconnect() resets it.
@@ -159,15 +170,16 @@ PlasmoidItem {
             function(accountId) {
                 Dexcom.fetchSessionId(root._baseUrl, accountId, password,
                     function(sid) {
+                        root._loginInFlight = false
                         root._sessionId = sid
                         root.isConnected = true
                         root.isLoading = false
                         root.fetchReadings()
                     },
-                    function(err) { root._setError(err) }
+                    function(err) { root._loginInFlight = false; root._setError(err) }
                 )
             },
-            function(err) { root._setError(err) }
+            function(err) { root._loginInFlight = false; root._setError(err) }
         )
     }
 
@@ -195,7 +207,11 @@ PlasmoidItem {
                 if (err === Dexcom.ERR_SESSION_EXPIRED) {
                     root._sessionId = ""
                     root.isConnected = false
-                    root._maybeAutoConnect()
+                    if (root._hasCredentials()) {
+                        root._maybeAutoConnect()
+                    } else {
+                        root._setError("Session expired, log in again")
+                    }
                 } else {
                     root._setError(err)
                 }
@@ -214,6 +230,8 @@ PlasmoidItem {
         root.lastRefreshMs = 0
         root.nextRefreshMs = 0
         root._initialFetchDone = false
+        root._memUser = ""
+        root._memPass = ""
         pollTimer.stop()
     }
 
@@ -272,13 +290,16 @@ PlasmoidItem {
         root.isLoading = false
         // Don't auto-retry credential failures — repeated bad logins can lock the account
         if (msg === Dexcom.ERR_INVALID_CREDENTIALS) return
-        const u = Plasmoid.configuration.username
-        const p = Plasmoid.configuration.password
-        if (u && p) {
+        if (root._hasCredentials()) {
             pollTimer.interval = 60000  // retry in 1 minute on error
             pollTimer.restart()
             root.nextRefreshMs = Date.now() + 60000
         }
+    }
+
+    function _hasCredentials() {
+        return !!((Plasmoid.configuration.username && Plasmoid.configuration.password)
+                  || (root._memUser && root._memPass))
     }
 
     function _maybeAutoConnect() {
@@ -286,6 +307,7 @@ PlasmoidItem {
         const u = Plasmoid.configuration.username
         const p = Plasmoid.configuration.password
         if (u && p) root.login(u, p, Plasmoid.configuration.region)
+        else if (root._memUser && root._memPass) root.login(root._memUser, root._memPass, root._memRegion)
     }
 
     // Schedule next poll ~15s after the next expected reading timestamp

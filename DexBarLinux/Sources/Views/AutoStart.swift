@@ -17,7 +17,17 @@ enum AutoStart {
         let dir = desktopFileURL.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
-        let execPath = CommandLine.arguments[0]
+        // /proc/self/exe gives the absolute path even if started with a relative argv[0]
+        var buf = [CChar](repeating: 0, count: 4096)
+        let len = readlink("/proc/self/exe", &buf, buf.count - 1)
+        var execPath = len > 0 ? String(cString: buf) : CommandLine.arguments[0]
+        // Desktop-entry quoting: escape backslash, quote, dollar and backtick; % must be doubled
+        execPath = execPath
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "$", with: "\\$")
+            .replacingOccurrences(of: "`", with: "\\`")
+            .replacingOccurrences(of: "%", with: "%%")
         let content = """
             [Desktop Entry]
             Type=Application
