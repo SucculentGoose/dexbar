@@ -76,6 +76,14 @@ public class UpdateChecker : IDisposable
 
     public static async Task DownloadAndLaunchInstallerAsync(string downloadUrl)
     {
+        const string releasesPage = "https://github.com/SucculentGoose/dexbar/releases";
+        if (!System.Text.RegularExpressions.Regex.IsMatch(downloadUrl,
+                @"^https://github\.com/SucculentGoose/dexbar/releases/download/v\d+\.\d+\.\d+/[A-Za-z0-9._-]+\.exe$"))
+        {
+            TryStart(releasesPage);
+            return;
+        }
+
         var tempPath = Path.Combine(Path.GetTempPath(), "DexBarSetup.exe");
         try
         {
@@ -86,8 +94,8 @@ public class UpdateChecker : IDisposable
         }
         catch
         {
-            // If download fails, open the URL in the browser as fallback
-            TryStart(downloadUrl);
+            // If download fails, open the fixed releases page in the browser as fallback
+            TryStart(releasesPage);
             return;
         }
 
