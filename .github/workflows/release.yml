@@ -17,7 +17,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           token: ${{ secrets.RELEASE_PAT }}
 
@@ -172,7 +172,7 @@ jobs:
           EOF
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ env.APP_VERSION }}
           name: DexBar v${{ env.APP_VERSION }}
@@ -188,7 +188,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: main
           token: ${{ secrets.RELEASE_PAT }}
@@ -197,9 +197,15 @@ jobs:
         run: echo "APP_VERSION=$(cat VERSION)" >> $GITHUB_ENV
 
       - name: Install Swift
-        uses: swift-actions/setup-swift@v2
-        with:
-          swift-version: "6.0"
+        run: |
+          curl -fsSLO "https://download.swift.org/swiftly/linux/swiftly-$(uname -m).tar.gz"
+          tar zxf "swiftly-$(uname -m).tar.gz"
+          ./swiftly init --quiet-shell-followup --assume-yes --skip-install
+          . "${SWIFTLY_HOME_DIR:-$HOME/.local/share/swiftly}/env.sh"
+          swiftly install --use 6.0
+          echo "${SWIFTLY_BIN_DIR:-$HOME/.local/share/swiftly/bin}" >> "$GITHUB_PATH"
+          rm -f swiftly "swiftly-$(uname -m).tar.gz"
+          swift --version
 
       - name: Install GTK dependencies
         run: |
@@ -241,7 +247,7 @@ jobs:
           tar czf ../dexbar-linux-x86_64-v${{ env.APP_VERSION }}.tar.gz dexbar install.sh icon.png
 
       - name: Upload Linux binary to GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ env.APP_VERSION }}
           files: dexbar-linux-x86_64-v${{ env.APP_VERSION }}.tar.gz
@@ -303,7 +309,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: main
           token: ${{ secrets.RELEASE_PAT }}
@@ -313,7 +319,7 @@ jobs:
         run: echo "APP_VERSION=$(Get-Content VERSION)" >> $env:GITHUB_ENV
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '8.0.x'
 
@@ -351,7 +357,7 @@ jobs:
                     "DexBarSetup-v$env:APP_VERSION.exe"
 
       - name: Upload Windows installer to GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ env.APP_VERSION }}
           files: DexBarSetup-v${{ env.APP_VERSION }}.exe
@@ -414,7 +420,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: main
           token: ${{ secrets.RELEASE_PAT }}
@@ -434,7 +440,7 @@ jobs:
             --exclude '*.DS_Store' --exclude '*/__pycache__/*')
 
       - name: Upload plasmoid to GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ env.APP_VERSION }}
           files: DexBarKDE/org.kde.plasma.dexbar-v${{ env.APP_VERSION }}.plasmoid
