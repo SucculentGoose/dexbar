@@ -5,6 +5,15 @@ All notable changes to DexBar will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.3] - 2026-12-16
+
+### Fixed (macOS, Linux)
+- DexBar no longer runs two refreshes at once, such as after your Mac wakes from sleep, which could log in to Dexcom twice
+
+### Fixed (KDE Plasma)
+- The chart now shows only readings from the selected time range and places them by time, so older readings no longer appear as recent after a gap
+- The chart's in-range band and dashed lines now follow your low and high alert thresholds
+
 ## [1.9.2] - 2026-12-15
 
 ### Fixed (KDE Plasma)
