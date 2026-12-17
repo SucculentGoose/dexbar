@@ -125,7 +125,8 @@ final class GlucoseMonitor {
     private var service: DexcomService?
     private var timer: Timer?
     var nextRefreshDate: Date?
-    private var isStarting = false
+    /// Session generation of the login in flight.
+    private var startingGeneration: Int?
     /// Bumped by start() and stop() so a re-auth loop that was sleeping can tell it is obsolete.
     private var sessionGeneration = 0
     /// Session generation of the refresh in flight, so refreshes (and re-logins) don't overlap.
@@ -226,16 +227,19 @@ final class GlucoseMonitor {
     // MARK: - Lifecycle
 
     func start(username: String, password: String, region: DexcomRegion) async {
-        guard !isStarting else { return }
-        isStarting = true
-        defer { isStarting = false }
+        // A newer call supersedes one still logging in, so new credentials are never dropped.
         sessionGeneration += 1
+        let generation = sessionGeneration
+        startingGeneration = generation
+        defer { if startingGeneration == generation { startingGeneration = nil } }
         consecutiveStalePolls = 0
         credentialsRejected = false
         service = DexcomService(region: region)
         state = .loading
         do {
             try await service?.authenticate(username: username, password: password)
+        } catch _ where generation != sessionGeneration {
+            return
         } catch DexcomError.invalidCredentials {
             stopPolling(credentialsError: DexcomError.invalidCredentials.localizedDescription)
             return
@@ -244,6 +248,8 @@ final class GlucoseMonitor {
             scheduleTimer()
             return
         }
+        // Disconnected or reconnected while logging in.
+        guard generation == sessionGeneration else { return }
         await refresh(initialLoad: true)
         // Timer is scheduled inside refresh() once the first reading is obtained
     }
@@ -310,7 +316,7 @@ final class GlucoseMonitor {
         // Skip if this session is already connecting or refreshing. The first load and
         // the retry after a re-login are part of that work, so they always run.
         if !initialLoad && !afterReauth {
-            guard !isStarting, refreshingGeneration != sessionGeneration else { return }
+            guard startingGeneration != sessionGeneration, refreshingGeneration != sessionGeneration else { return }
         }
         let generation = sessionGeneration
         let ownsRefresh = refreshingGeneration != generation
@@ -325,6 +331,8 @@ final class GlucoseMonitor {
             : ReadingHistory.fetchCount(since: recentReadings.first?.date)
         do {
             let newReadings = try await service.getLatestReadings(maxCount: maxCount)
+            // Disconnected or reconnected while fetching: these results are obsolete.
+            guard generation == sessionGeneration else { return }
             let reading = newReadings[0]
             let isStale = reading.date == currentReading?.date
             // A manual refresh with no new reading keeps the existing schedule
@@ -346,9 +354,12 @@ final class GlucoseMonitor {
             lastUpdated = Date()
             state = .connected
             await evaluateAlerts(reading: reading)
+            guard generation == sessionGeneration else { return }
             if !(manual && isStale && timer?.isValid == true) {
                 scheduleTimer(after: reading.date)
             }
+        } catch _ where generation != sessionGeneration {
+            return
         } catch DexcomError.sessionExpired, DexcomError.invalidCredentials {
             if afterReauth {
                 // Login just worked but the session is still rejected. Logging in again
@@ -356,7 +367,7 @@ final class GlucoseMonitor {
                 state = .error("Dexcom rejected the new session — will retry later")
                 scheduleTimer()
             } else {
-                await reAuthenticateIfPossible()
+                await reAuthenticateIfPossible(generation: generation)
             }
         } catch DexcomError.serverError(let code) where code == 429 {
             state = .error("Rate limited by Dexcom — will retry soon")
@@ -365,6 +376,7 @@ final class GlucoseMonitor {
             state = .error(error.localizedDescription)
             scheduleTimer(after: currentReading?.date)
         }
+        guard generation == sessionGeneration else { return }
         // Checked whether or not the fetch worked: an outage is when this matters most.
         await evaluateStaleAlert()
     }
@@ -382,10 +394,9 @@ final class GlucoseMonitor {
         await refresh()
     }
 
-    private func reAuthenticateIfPossible() async {
-        // Disconnected while the failing request was in flight.
-        guard service != nil else { return }
-        let generation = sessionGeneration
+    private func reAuthenticateIfPossible(generation: Int) async {
+        // Disconnected or reconnected while the failing request was in flight.
+        guard generation == sessionGeneration, service != nil else { return }
         let username = defaults.string(forKey: "dexcomUsername") ?? ""
         let regionRaw = defaults.string(forKey: "dexcomRegion") ?? DexcomRegion.us.rawValue
         guard !username.isEmpty,
@@ -393,6 +404,7 @@ final class GlucoseMonitor {
               !password.isEmpty else {
             state = .error("Session expired — reconnect in Settings")
             if let svc = service { await svc.clearSession() }
+            guard generation == sessionGeneration else { return }
             scheduleTimer(after: currentReading?.date)
             return
         }

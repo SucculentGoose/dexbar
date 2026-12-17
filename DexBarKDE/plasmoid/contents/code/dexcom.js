@@ -138,7 +138,7 @@ function fetchAccountId(baseUrl, username, password, onSuccess, onError) {
         password: password,
         applicationId: APP_ID
     })
-    _post(baseUrl + "/General/AuthenticatePublisherAccount", body, function(text) {
+    return _post(baseUrl + "/General/AuthenticatePublisherAccount", body, function(text) {
         let accountId
         try { accountId = JSON.parse(text) } catch(e) { onError("Parse error"); return }
         if (!accountId || accountId === "00000000-0000-0000-0000-000000000000") {
@@ -156,7 +156,7 @@ function fetchSessionId(baseUrl, accountId, password, onSuccess, onError) {
         password: password,
         applicationId: APP_ID
     })
-    _post(baseUrl + "/General/LoginPublisherAccountById", body, function(text) {
+    return _post(baseUrl + "/General/LoginPublisherAccountById", body, function(text) {
         let sessionId
         try { sessionId = JSON.parse(text) } catch(e) { onError("Parse error"); return }
         if (!sessionId || sessionId === "00000000-0000-0000-0000-000000000000") {
@@ -199,6 +199,7 @@ function fetchReadings(baseUrl, sessionId, maxCount, onSuccess, onError, minutes
     xhr.open("GET", url)
     xhr.setRequestHeader("Accept", "application/json")
     xhr.send()
+    return xhr   // so the caller can abort a request that hangs
 }
 
 // ─── Internal ──────────────────────────────────────────────────────────────
@@ -215,4 +216,5 @@ function _post(url, body, onSuccess, onError) {
     xhr.setRequestHeader("Content-Type", "application/json")
     xhr.setRequestHeader("Accept", "application/json")
     xhr.send(body)
+    return xhr
 }
