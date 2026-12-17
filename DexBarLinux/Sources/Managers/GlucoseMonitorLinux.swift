@@ -197,6 +197,8 @@ final class GlucoseMonitorLinux {
     private var isStarting = false
     /// Bumped by start() and stop() so a re-auth loop that was sleeping can tell it is obsolete.
     private var sessionGeneration = 0
+    /// Session generation of the refresh in flight, so refreshes (and re-logins) don't overlap.
+    private var refreshingGeneration: Int?
     private var consecutiveStalePolls = 0
     private var autoConnectAttempts = 0
     /// Set when Dexcom rejects the stored password. Automatic reconnects stay off
@@ -341,6 +343,17 @@ final class GlucoseMonitorLinux {
 
     private func refresh(initialLoad: Bool = false, manual: Bool = false, afterReauth: Bool = false) async {
         guard let service else { return }
+        // Skip if this session is already connecting or refreshing. The first load and
+        // the retry after a re-login are part of that work, so they always run.
+        if !initialLoad && !afterReauth {
+            guard !isStarting, refreshingGeneration != sessionGeneration else { return }
+        }
+        let generation = sessionGeneration
+        let ownsRefresh = refreshingGeneration != generation
+        if ownsRefresh { refreshingGeneration = generation }
+        defer {
+            if ownsRefresh && refreshingGeneration == generation { refreshingGeneration = nil }
+        }
         state = .loading
         onUpdate?()
         // After a sleep or outage, request enough readings to fill the gap.

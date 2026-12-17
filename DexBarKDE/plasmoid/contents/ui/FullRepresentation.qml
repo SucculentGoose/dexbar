@@ -35,6 +35,7 @@ PlasmaExtras.Representation {
     property int chartRangeHours: 3
     property int _tick: 0  // incremented by tickTimer to force countdown re-evaluation
     property int statsRangeDays: 7  // selected day range for TIR/GMI stats
+    property double chartNowMs: Date.now()  // right-hand edge of the chart's time window
 
     header: PlasmaExtras.PlasmoidHeading {
         RowLayout {
@@ -66,7 +67,11 @@ PlasmaExtras.Representation {
         interval: 1000
         repeat: true
         running: root.isConnected && root.nextRefreshMs > 0
-        onTriggered: root._tick++
+        onTriggered: {
+            root._tick++
+            // Keep the chart window moving even when no new readings arrive
+            if (root._tick % 60 === 0) root.chartNowMs = Date.now()
+        }
     }
 
     ColumnLayout {
@@ -237,7 +242,7 @@ PlasmaExtras.Representation {
                         text: modelData + "h"
                         checked: root.chartRangeHours === modelData
                         checkable: true
-                        onClicked: { root.chartRangeHours = modelData; chart.requestPaint() }
+                        onClicked: { root.chartRangeHours = modelData; root.chartNowMs = Date.now(); chart.requestPaint() }
                         Layout.fillWidth: true
                         font.pointSize: Kirigami.Theme.smallFont.pointSize
                     }
@@ -278,14 +283,15 @@ PlasmaExtras.Representation {
                     property var yPositions: []
 
                     function recalc() {
-                        var maxReadings = root.chartRangeHours * 12  // 5-min intervals
-                        if (root.history.length < 2) { slice = []; return }
-                        slice = root.history.slice(0, maxReadings).reverse()
+                        var rangeMs = root.chartRangeHours * 3600000
+                        var startMs = root.chartNowMs - rangeMs
+                        slice = root._chartHistory()
                         var minVal = 40, maxVal = 300
                         var pad = 6
                         var xs = [], ys = []
                         for (var i = 0; i < slice.length; i++) {
-                            xs.push(pad + (i / (slice.length - 1)) * (width - pad * 2))
+                            var frac = Math.min((slice[i].timestampMs - startMs) / rangeMs, 1)
+                            xs.push(pad + frac * (width - pad * 2))
                             var clamped = Math.min(Math.max(slice[i].value, minVal), maxVal)
                             ys.push(height - pad - ((clamped - minVal) / (maxVal - minVal)) * (height - pad * 2))
                         }
@@ -297,7 +303,7 @@ PlasmaExtras.Representation {
                         var ctx = getContext("2d")
                         ctx.clearRect(0, 0, width, height)
                         recalc()
-                        if (slice.length < 2) return
+                        if (slice.length === 0) return
 
                         var pad = 6
                         var minVal = 40, maxVal = 300
@@ -306,17 +312,18 @@ PlasmaExtras.Representation {
                             return height - pad - ((c - minVal) / (maxVal - minVal)) * (height - pad * 2)
                         }
 
-                        // In-range band (70–180)
+                        // In-range band (the user's low–high thresholds)
                         ctx.fillStyle = Qt.rgba(0.2, 0.78, 0.35, 0.08)
-                        var yHigh = yFor(180), yLow = yFor(70)
+                        var yHigh = yFor(Plasmoid.configuration.alertHighMgdl || 180)
+                        var yLow = yFor(Plasmoid.configuration.alertLowMgdl || 70)
                         ctx.fillRect(pad, yHigh, width - pad * 2, yLow - yHigh)
 
-                        // Threshold dashed lines at 70 and 180
+                        // Threshold dashed lines
                         ctx.setLineDash([4, 4])
                         ctx.strokeStyle = Qt.rgba(1, 0.6, 0, 0.3)
                         ctx.lineWidth = 1
-                        ctx.beginPath(); ctx.moveTo(pad, yFor(180)); ctx.lineTo(width - pad, yFor(180)); ctx.stroke()
-                        ctx.beginPath(); ctx.moveTo(pad, yFor(70)); ctx.lineTo(width - pad, yFor(70)); ctx.stroke()
+                        ctx.beginPath(); ctx.moveTo(pad, yHigh); ctx.lineTo(width - pad, yHigh); ctx.stroke()
+                        ctx.beginPath(); ctx.moveTo(pad, yLow); ctx.lineTo(width - pad, yLow); ctx.stroke()
                         ctx.setLineDash([])
 
                         // Line
@@ -341,7 +348,14 @@ PlasmaExtras.Representation {
 
                     Connections {
                         target: root
-                        function onHistoryChanged() { chart.requestPaint() }
+                        function onHistoryChanged() { root.chartNowMs = Date.now(); chart.requestPaint() }
+                        function onChartNowMsChanged() { chart.requestPaint() }
+                    }
+
+                    Connections {
+                        target: Plasmoid.configuration
+                        function onAlertLowMgdlChanged() { chart.requestPaint() }
+                        function onAlertHighMgdlChanged() { chart.requestPaint() }
                     }
                 }
 
@@ -624,15 +638,22 @@ PlasmaExtras.Representation {
         return h + ":" + (m < 10 ? "0" : "") + m + " " + ampm
     }
 
+    // Readings inside the chart's time window, oldest-first. history is newest-first.
+    function _chartHistory() {
+        var startMs = root.chartNowMs - root.chartRangeHours * 3600000
+        var count = 0
+        while (count < root.history.length && root.history[count].timestampMs >= startMs) count++
+        return root.history.slice(0, count).reverse()
+    }
+
+    // Times at the centre of four equal columns across the chart window
     function _xAxisLabels() {
         if (root.history.length < 2) return []
-        var maxReadings = root.chartRangeHours * 12
-        var slice = root.history.slice(0, maxReadings).reverse()  // oldest-first
-        var count = Math.min(4, slice.length)
+        var rangeMs = root.chartRangeHours * 3600000
+        var startMs = root.chartNowMs - rangeMs
         var labels = []
-        for (var i = 0; i < count; i++) {
-            var idx = Math.round(i * (slice.length - 1) / (count - 1))
-            labels.push(_timeLabel(slice[idx].timestampMs))
+        for (var i = 0; i < 4; i++) {
+            labels.push(_timeLabel(startMs + (i + 0.5) / 4 * rangeMs))
         }
         return labels
     }
