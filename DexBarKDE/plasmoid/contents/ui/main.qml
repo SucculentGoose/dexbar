@@ -25,6 +25,9 @@ PlasmoidItem {
     property var nextRefreshMs: 0            // timestamp of next scheduled fetch
     property bool _initialFetchDone: false
     property bool _loginInFlight: false
+    property int _generation: 0              // bumped to ignore callbacks of obsolete requests
+    property var _xhr: null                  // request guarded by requestWatchdog
+    property int _stalePolls: 0              // polls in a row without a new reading
     property string _memUser: ""             // popup credentials, memory only (never saved)
     property string _memPass: ""
     property string _memRegion: "US"
@@ -57,7 +60,7 @@ PlasmoidItem {
         lastRefreshMs: root.lastRefreshMs
         nextRefreshMs: root.nextRefreshMs
         onLoginRequested: function(u, p, r) { root.login(u, p, r) }
-        onRefreshRequested: root.fetchReadings()
+        onRefreshRequested: root.fetchReadings(true)
         onDisconnectRequested: root.disconnect()
         updateState: root.updateState
         updateVersion: root.updateVersion
@@ -78,6 +81,21 @@ PlasmoidItem {
             } else {
                 root.fetchReadings()
             }
+        }
+    }
+
+    // XMLHttpRequest has no timeout here, so give up on a request that hangs.
+    Timer {
+        id: requestWatchdog
+        interval: 30000
+        repeat: false
+        onTriggered: {
+            const xhr = root._xhr
+            root._xhr = null
+            root._generation++   // before abort(), so its callback is ignored
+            root._loginInFlight = false
+            if (xhr) xhr.abort()
+            root._setError("Request timed out.")
         }
     }
 
@@ -145,7 +163,15 @@ PlasmoidItem {
         function onUsernameChanged() { root._maybeAutoConnect() }
         function onPasswordChanged() { root._maybeAutoConnect() }
         function onRegionChanged()   {
-            root._baseUrl = Dexcom.BASE_URLS[Plasmoid.configuration.region] || Dexcom.BASE_URLS["US"]
+            const url = Dexcom.BASE_URLS[Plasmoid.configuration.region] || Dexcom.BASE_URLS["US"]
+            // Abandon a login that is still running against the previous region
+            if (root._loginInFlight && url !== root._baseUrl) {
+                requestWatchdog.stop()
+                root._generation++
+                root._loginInFlight = false
+                root.isLoading = false
+            }
+            root._baseUrl = url
             if (root.isConnected) root.disconnect()
             root._maybeAutoConnect()
         }
@@ -166,35 +192,56 @@ PlasmoidItem {
         // only new readings; disconnect() resets it.
         root.isLoading = true
         root.errorMessage = ""
-        Dexcom.fetchAccountId(root._baseUrl, username, password,
+        const generation = ++root._generation
+        const baseUrl = root._baseUrl
+        const onError = function(err) {
+            if (generation !== root._generation) return
+            requestWatchdog.stop()
+            root._loginInFlight = false
+            root._setError(err)
+        }
+        requestWatchdog.restart()
+        root._xhr = Dexcom.fetchAccountId(baseUrl, username, password,
             function(accountId) {
-                Dexcom.fetchSessionId(root._baseUrl, accountId, password,
+                if (generation !== root._generation) return
+                requestWatchdog.restart()
+                root._xhr = Dexcom.fetchSessionId(baseUrl, accountId, password,
                     function(sid) {
+                        if (generation !== root._generation) return
+                        requestWatchdog.stop()
                         root._loginInFlight = false
                         root._sessionId = sid
                         root.isConnected = true
                         root.isLoading = false
                         root.fetchReadings()
                     },
-                    function(err) { root._loginInFlight = false; root._setError(err) }
+                    onError
                 )
             },
-            function(err) { root._loginInFlight = false; root._setError(err) }
+            onError
         )
     }
 
-    function fetchReadings() {
+    function fetchReadings(manual) {
         if (!root._sessionId) return
+        const generation = root._generation
         root.isLoading = true
         // After a sleep or outage, request enough readings to fill the gap.
         const lastMs = root.readingHistory.length > 0 ? root.readingHistory[0].timestampMs : 0
         const maxCount = root._initialFetchDone ? Dexcom.fetchCountSince(lastMs, Date.now()) : 26000
         const minutes = root._initialFetchDone ? 1440 : 129600
-        Dexcom.fetchReadings(root._baseUrl, root._sessionId, maxCount,
+        requestWatchdog.restart()
+        root._xhr = Dexcom.fetchReadings(root._baseUrl, root._sessionId, maxCount,
             function(readings) {
+                if (generation !== root._generation) return
+                requestWatchdog.stop()
+                const previousMs = root.currentReading ? root.currentReading.timestampMs : 0
                 root._initialFetchDone = true
                 root.readingHistory = Dexcom.mergeReadings(root.readingHistory, readings, 25920)
                 root.currentReading = root.readingHistory[0]
+                // Manual refreshes don't count toward the stale-poll backoff.
+                if (root.currentReading.timestampMs !== previousMs) root._stalePolls = 0
+                else if (!manual) root._stalePolls++
                 root.glucoseDelta = root._computeDelta(root.readingHistory)
                 root.errorMessage = ""
                 root.isLoading = false
@@ -203,6 +250,8 @@ PlasmoidItem {
                 root._scheduleNextPoll(root.readingHistory[0].timestampMs)
             },
             function(err) {
+                if (generation !== root._generation) return
+                requestWatchdog.stop()
                 root.isLoading = false
                 if (err === Dexcom.ERR_SESSION_EXPIRED) {
                     root._sessionId = ""
@@ -221,6 +270,11 @@ PlasmoidItem {
     }
 
     function disconnect() {
+        requestWatchdog.stop()
+        root._generation++
+        root._loginInFlight = false
+        root.isLoading = false
+        root._stalePolls = 0
         root._sessionId = ""
         root.isConnected = false
         root.currentReading = null
@@ -315,8 +369,10 @@ PlasmoidItem {
         const nowMs = Date.now()
         const msSinceReading = nowMs - latestReadingMs
         const intervalMs = (Plasmoid.configuration.pollInterval || 300) * 1000
-        // Next reading expected in (interval - elapsed) + 15s grace
-        const nextMs = Math.max(15000, intervalMs + 15000 - msSinceReading)
+        // Next reading expected in (interval - elapsed) + 15s grace. Once that has passed,
+        // back off from 30s, doubling up to 5 min while no new reading arrives.
+        const floorMs = Math.min(30000 * Math.pow(2, root._stalePolls), 300000)
+        const nextMs = Math.max(floorMs, intervalMs + 15000 - msSinceReading)
         pollTimer.interval = nextMs
         pollTimer.restart()
         root.nextRefreshMs = nowMs + nextMs

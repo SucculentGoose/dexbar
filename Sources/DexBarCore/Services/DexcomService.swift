@@ -75,12 +75,22 @@ public actor DexcomService {
         let (data, response) = try await performRequest(request)
         try validateResponse(response, data: data)
         // Response is a JSON string (quoted UUID)
-        guard let accountID = try? JSONDecoder().decode(String.self, from: data),
-              !accountID.isEmpty,
+        let accountID = try decodeID(data)
+        guard !accountID.isEmpty,
               accountID != "00000000-0000-0000-0000-000000000000" else {
             throw DexcomError.invalidCredentials
         }
         return accountID
+    }
+
+    /// A reply that isn't a JSON string (proxy or maintenance page) says nothing about
+    /// the password, so it must stay retryable.
+    private func decodeID(_ data: Data) throws -> String {
+        do {
+            return try JSONDecoder().decode(String.self, from: data)
+        } catch {
+            throw DexcomError.decodingError(error)
+        }
     }
 
     private func fetchSessionID(accountID: String, password: String) async throws -> String {
@@ -93,8 +103,8 @@ public actor DexcomService {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await performRequest(request)
         try validateResponse(response, data: data)
-        guard let sessionID = try? JSONDecoder().decode(String.self, from: data),
-              !sessionID.isEmpty,
+        let sessionID = try decodeID(data)
+        guard !sessionID.isEmpty,
               sessionID != "00000000-0000-0000-0000-000000000000" else {
             throw DexcomError.invalidCredentials
         }

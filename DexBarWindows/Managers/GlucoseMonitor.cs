@@ -59,6 +59,14 @@ public class GlucoseMonitor : IDisposable
 
     private int _consecutiveStalePolls;
 
+    // Order of StartAsync/StopAsync calls, so an older login can't replace a newer one.
+    private int _startAttempts;
+    private int _committedAttempt;
+
+    // Newest reading fetched. Set before the UI update is posted, so scheduling
+    // on the polling thread doesn't work from the previous reading.
+    private DateTime? _latestReadingDate;
+
     // -------------------------------------------------------------------------
     // Observable state (always accessed on UI thread via _syncContext)
     // -------------------------------------------------------------------------
@@ -237,14 +245,22 @@ public class GlucoseMonitor : IDisposable
     /// </summary>
     public async Task StartAsync(string username, string password, DexcomRegion region)
     {
+        var attempt = ++_startAttempts;
+
+        // Log in on a separate service, so a failed attempt leaves a working session alone.
+        var service = new DexcomService(region);
+        await AuthenticateWithRetryAsync(service, username, password);
+
+        // A later Connect or a Stop finished while this login was in flight.
+        if (attempt < _committedAttempt) return;
+        _committedAttempt = attempt;
+
+        await DisposeTimerAsync();
+        _service = service;
         _username = username;
         _consecutiveStalePolls = 0;
         Settings.Region = region;
         Settings.DexcomUsername = username;
-
-        _service = new DexcomService(region);
-
-        await AuthenticateWithRetryAsync(username, password);
         SuccessfulStarts++;
 
         // Fire an initial poll immediately (288 readings), then switch to incremental.
@@ -260,6 +276,7 @@ public class GlucoseMonitor : IDisposable
     /// </summary>
     public async Task StopAsync()
     {
+        _committedAttempt = ++_startAttempts;
         await DisposeTimerAsync();
 
         _service?.ClearSession();
@@ -336,14 +353,14 @@ public class GlucoseMonitor : IDisposable
             return;
         }
 
-        if (CurrentReading is null)
+        if (_latestReadingDate is not DateTime lastReading)
         {
             ScheduleTimer(Settings.RefreshInterval);
             return;
         }
 
         // Align next poll to reading timestamp + refresh interval
-        var nextExpected = CurrentReading.Date + Settings.RefreshInterval;
+        var nextExpected = lastReading + Settings.RefreshInterval;
         var dueTime = nextExpected - DateTime.UtcNow;
 
         var floor = TimeSpan.FromSeconds(Math.Min(30 * Math.Pow(2, _consecutiveStalePolls), 300));
@@ -387,13 +404,25 @@ public class GlucoseMonitor : IDisposable
     {
         if (_disposed || _service is null) return false;
 
-        // Prevent concurrent polls
-        if (!await _pollLock.WaitAsync(0)) return false;
+        // Prevent concurrent polls. The first load after a connect waits its turn, since
+        // a poll still running for the previous session drops its results.
+        if (!await _pollLock.WaitAsync(isInitial ? Timeout.Infinite : 0)) return false;
+
+        // Use this one service throughout: StopAsync and StartAsync can replace the field.
+        var service = _service;
+        if (service is null)
+        {
+            _pollLock.Release();
+            return false;
+        }
+
         var succeeded = false;
+        var rejected = false;
         try
         {
             PostToUi(() =>
             {
+                if (_service != service) return;
                 State = new MonitorState.Loading();
                 NotifyUpdate();
             });
@@ -404,16 +433,18 @@ public class GlucoseMonitor : IDisposable
 
             try
             {
-                fetched = await _service.GetLatestReadingsAsync(count);
+                fetched = await service.GetLatestReadingsAsync(count);
             }
             catch (DexcomException ex) when (
                 ex.ErrorType is DexcomErrorType.InvalidCredentials or DexcomErrorType.SessionExpired)
             {
                 // Session expired — try to re-authenticate
-                if (_username is null)
+                var username = _username;
+                if (username is null)
                 {
                     PostToUi(() =>
                     {
+                        if (_service != service) return;
                         State = new MonitorState.Error("Session expired and no username to re-authenticate.");
                         NotifyUpdate();
                     });
@@ -429,25 +460,33 @@ public class GlucoseMonitor : IDisposable
                 {
                     PostToUi(() =>
                     {
+                        if (_service != service) return;
                         State = new MonitorState.Error("Session expired. Please re-enter credentials.");
                         NotifyUpdate();
                     });
                     return false;
                 }
 
+                // Stopped or reconnected: don't log in for the old session.
+                if (_service != service) return false;
+
                 try
                 {
-                    await AuthenticateWithRetryAsync(_username, password);
-                    fetched = await _service.GetLatestReadingsAsync(count);
+                    await AuthenticateWithRetryAsync(service, username, password);
+                    fetched = await service.GetLatestReadingsAsync(count);
                 }
                 catch (DexcomException authEx) when (authEx.ErrorType == DexcomErrorType.InvalidCredentials)
                 {
+                    if (_service != service) return false;
+
                     // Retrying a rejected password only risks locking the Dexcom account.
                     // Stop polling until the user reconnects in Settings.
                     _service = null;
+                    rejected = true;
                     await DisposeTimerAsync();
                     PostToUi(() =>
                     {
+                        if (_service is not null) return;
                         State = new MonitorState.Error("Dexcom rejected the saved password — reconnect in Settings.");
                         NextRefreshDate = null;
                         NotifyUpdate();
@@ -458,6 +497,7 @@ public class GlucoseMonitor : IDisposable
                 {
                     PostToUi(() =>
                     {
+                        if (_service != service) return;
                         State = new MonitorState.Error(retryEx.Message);
                         NotifyUpdate();
                     });
@@ -468,11 +508,15 @@ public class GlucoseMonitor : IDisposable
             {
                 PostToUi(() =>
                 {
+                    if (_service != service) return;
                     State = new MonitorState.Error(ex.Message);
                     NotifyUpdate();
                 });
                 return false;
             }
+
+            // Stopped or reconnected while fetching: these results are obsolete.
+            if (_service != service) return false;
 
             // Nothing came back (sensor warm-up, signal loss): not a successful poll,
             // so don't mark it live or alert again on an old stored reading.
@@ -502,8 +546,13 @@ public class GlucoseMonitor : IDisposable
             else if (!isManual)
                 _consecutiveStalePolls++;
 
+            _latestReadingDate = latest?.Date;
+
             PostToUi(() =>
             {
+                // Stopped or reconnected before this update ran.
+                if (_service != service) return;
+
                 RecentReadings = merged;
                 CurrentReading = latest;
                 State = new MonitorState.Connected();
@@ -520,7 +569,7 @@ public class GlucoseMonitor : IDisposable
         finally
         {
             // A successful poll checks staleness in EvaluateAlerts; failed ones must too.
-            if (!succeeded)
+            if (!succeeded && (rejected || _service == service))
                 PostToUi(EvaluateStaleAlert);
             _pollLock.Release();
         }
@@ -538,7 +587,7 @@ public class GlucoseMonitor : IDisposable
     // Authentication with retry
     // -------------------------------------------------------------------------
 
-    private async Task AuthenticateWithRetryAsync(string username, string password)
+    private async Task AuthenticateWithRetryAsync(DexcomService service, string username, string password)
     {
         Exception? lastEx = null;
 
@@ -549,7 +598,7 @@ public class GlucoseMonitor : IDisposable
 
             try
             {
-                await _service!.AuthenticateAsync(username, password);
+                await service.AuthenticateAsync(username, password);
                 return; // success
             }
             catch (DexcomException ex) when (ex.ErrorType == DexcomErrorType.InvalidCredentials)
@@ -721,6 +770,7 @@ public class GlucoseMonitor : IDisposable
                 .ToList();
 
             CurrentReading = RecentReadings.Count > 0 ? RecentReadings[0] : null;
+            _latestReadingDate = CurrentReading?.Date;
         }
         catch (Exception ex)
         {

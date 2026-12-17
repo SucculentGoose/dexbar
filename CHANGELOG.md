@@ -5,6 +5,23 @@ All notable changes to DexBar will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.4] - 2026-12-17
+
+### Fixed (macOS, Linux)
+- Disconnecting or switching accounts while DexBar is fetching readings no longer leaves it showing "Connected" or mixes the old account's readings into the new one
+- Clicking Connect while DexBar is still logging in at startup now uses the details you just entered
+- An unexpected reply at login, such as a web page from a proxy, is now retried instead of being treated as a wrong password
+
+### Fixed (Windows)
+- A failed Connect in Settings no longer stops monitoring that was already working
+- DexBar no longer checks Dexcom a second time shortly after each new reading
+- Disconnecting while readings are being fetched no longer brings back the old session or shows an error
+
+### Fixed (KDE Plasma)
+- When no new readings are arriving, such as during sensor warm-up, DexBar now checks less often (up to every 5 minutes) instead of every 15 seconds
+- Disconnecting or changing region while a request is in progress is no longer undone
+- A request that never gets a reply now times out and is retried, instead of leaving the widget stuck on loading
+
 ## [1.9.3] - 2026-12-16
 
 ### Fixed (macOS, Linux)
