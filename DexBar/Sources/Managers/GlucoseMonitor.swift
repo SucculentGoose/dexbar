@@ -243,6 +243,9 @@ final class GlucoseMonitor {
         } catch DexcomError.invalidCredentials {
             stopPolling(credentialsError: DexcomError.invalidCredentials.localizedDescription)
             return
+        } catch DexcomError.tooManyAttempts {
+            stopPolling(credentialsError: DexcomError.tooManyAttempts.localizedDescription)
+            return
         } catch {
             state = .error(error.localizedDescription)
             scheduleTimer()
@@ -250,6 +253,14 @@ final class GlucoseMonitor {
         }
         // Disconnected or reconnected while logging in.
         guard generation == sessionGeneration else { return }
+        // A different account must not inherit the previous account's readings.
+        let accountKey = username.lowercased() + "|" + region.rawValue
+        if let savedKey = defaults.string(forKey: "historyAccount"), savedKey != accountKey {
+            recentReadings = []
+            currentReading = nil
+            saveReadings()
+        }
+        defaults.set(accountKey, forKey: "historyAccount")
         await refresh(initialLoad: true)
         // Timer is scheduled inside refresh() once the first reading is obtained
     }
@@ -428,6 +439,9 @@ final class GlucoseMonitor {
             } catch DexcomError.invalidCredentials {
                 stopPolling(credentialsError: "Dexcom rejected the saved password — reconnect in Settings")
                 return
+            } catch DexcomError.tooManyAttempts {
+                stopPolling(credentialsError: DexcomError.tooManyAttempts.localizedDescription)
+                return
             } catch DexcomError.sessionExpired where attempt < delays.count - 1 {
                 // Still failing — try again after next delay
                 continue
@@ -455,6 +469,8 @@ final class GlucoseMonitor {
     }
 
     private func evaluateAlerts(reading: GlucoseReading) async {
+        // An old reading must not alert as if it were current; the stale-data alert covers it.
+        guard Date().timeIntervalSince(reading.date) <= Self.staleThreshold else { return }
         let nm = NotificationManager.shared
         let displayVal = reading.displayValue(unit: unit)
         let unitStr = unit.rawValue

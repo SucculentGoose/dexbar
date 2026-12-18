@@ -66,7 +66,7 @@ PlasmaExtras.Representation {
         id: tickTimer
         interval: 1000
         repeat: true
-        running: root.isConnected && root.nextRefreshMs > 0
+        running: root.isConnected || root.reading !== null
         onTriggered: {
             root._tick++
             // Keep the chart window moving even when no new readings arrive
@@ -204,6 +204,7 @@ PlasmaExtras.Representation {
 
                 PlasmaComponents3.Label {
                     text: {
+                        void root._tick  // re-evaluate as time passes
                         if (root.reading === null) return ""
                         var unit = root.useMmol ? "mmol/L" : "mg/dL"
                         var desc = root._trendDescription(root.reading.trend)
@@ -217,7 +218,7 @@ PlasmaExtras.Representation {
 
             // Stale warning
             PlasmaComponents3.Label {
-                visible: root.reading !== null && Dexcom.isStale(root.reading.timestampMs)
+                visible: root._tick >= 0 && root.reading !== null && Dexcom.isStale(root.reading.timestampMs)
                 text: "Data is stale — check your receiver"
                 color: Kirigami.Theme.negativeTextColor
                 font.pointSize: Kirigami.Theme.smallFont.pointSize
@@ -667,7 +668,7 @@ PlasmaExtras.Representation {
             var v = ticks[i]
             var yNorm = (v - minVal) / (maxVal - minVal)
             var y = chartHeight - pad - yNorm * (chartHeight - pad * 2)
-            labels.push({ label: String(v), y: y })
+            labels.push({ label: root._displayValue(v), y: y })
         }
         return labels
     }

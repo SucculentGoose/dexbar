@@ -11,6 +11,7 @@ namespace DexBarWindows.Services;
 public enum DexcomErrorType
 {
     InvalidCredentials,
+    TooManyAttempts,
     SessionExpired,
     NetworkError,
     ParseError,
@@ -232,6 +233,9 @@ public class DexcomService
 
         if (code is "SessionIdNotFound" or "SessionNotValid")
             return new DexcomException(DexcomErrorType.SessionExpired, "Dexcom session expired.");
+
+        if (code is not null && code.Contains("MaxAttempts", StringComparison.OrdinalIgnoreCase))
+            return new DexcomException(DexcomErrorType.TooManyAttempts, "Too many login attempts, try again later.");
 
         if (code is not null &&
             (code.Contains("Password", StringComparison.OrdinalIgnoreCase) ||

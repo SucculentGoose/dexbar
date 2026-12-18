@@ -19,6 +19,7 @@ public enum DexcomRegion: String, CaseIterable, Codable, Sendable {
 
 public enum DexcomError: LocalizedError, Sendable {
     case invalidCredentials
+    case tooManyAttempts
     case sessionExpired
     case noReadings
     case networkError(Error)
@@ -28,6 +29,7 @@ public enum DexcomError: LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .invalidCredentials: "Invalid Dexcom credentials."
+        case .tooManyAttempts: "Too many login attempts, try again later."
         case .sessionExpired: "Session expired. Please reconnect."
         case .noReadings: "No recent glucose readings available."
         case .networkError(let e): "Network error: \(e.localizedDescription)"
@@ -160,6 +162,9 @@ public actor DexcomService {
                let code = body.Code {
                 if code == "SessionIdNotFound" || code == "SessionNotValid" {
                     throw DexcomError.sessionExpired
+                }
+                if code.contains("MaxAttempts") {
+                    throw DexcomError.tooManyAttempts
                 }
                 if code.contains("Password") || code.contains("AccountNotFound") {
                     throw DexcomError.invalidCredentials

@@ -259,6 +259,18 @@ public class GlucoseMonitor : IDisposable
         _service = service;
         _username = username;
         _consecutiveStalePolls = 0;
+
+        // A different account must not inherit the previous account's readings.
+        if (!string.IsNullOrEmpty(Settings.DexcomUsername) &&
+            (!string.Equals(Settings.DexcomUsername, username, StringComparison.OrdinalIgnoreCase) ||
+             Settings.Region != region))
+        {
+            RecentReadings = [];
+            CurrentReading = null;
+            _latestReadingDate = null;
+            SaveReadingsToDisk(RecentReadings);
+        }
+
         Settings.Region = region;
         Settings.DexcomUsername = username;
         SuccessfulStarts++;
@@ -475,8 +487,12 @@ public class GlucoseMonitor : IDisposable
                     await AuthenticateWithRetryAsync(service, username, password);
                     fetched = await service.GetLatestReadingsAsync(count);
                 }
-                catch (DexcomException authEx) when (authEx.ErrorType == DexcomErrorType.InvalidCredentials)
+                catch (DexcomException authEx) when (
+                    authEx.ErrorType is DexcomErrorType.InvalidCredentials or DexcomErrorType.TooManyAttempts)
                 {
+                    var rejectMessage = authEx.ErrorType == DexcomErrorType.TooManyAttempts
+                        ? "Too many login attempts, try again later."
+                        : "Dexcom rejected the saved password — reconnect in Settings.";
                     if (_service != service) return false;
 
                     // Retrying a rejected password only risks locking the Dexcom account.
@@ -487,7 +503,7 @@ public class GlucoseMonitor : IDisposable
                     PostToUi(() =>
                     {
                         if (_service is not null) return;
-                        State = new MonitorState.Error("Dexcom rejected the saved password — reconnect in Settings.");
+                        State = new MonitorState.Error(rejectMessage);
                         NextRefreshDate = null;
                         NotifyUpdate();
                     });
@@ -601,9 +617,10 @@ public class GlucoseMonitor : IDisposable
                 await service.AuthenticateAsync(username, password);
                 return; // success
             }
-            catch (DexcomException ex) when (ex.ErrorType == DexcomErrorType.InvalidCredentials)
+            catch (DexcomException ex) when (
+                ex.ErrorType is DexcomErrorType.InvalidCredentials or DexcomErrorType.TooManyAttempts)
             {
-                // Invalid credentials won't be fixed by retrying
+                // Invalid credentials or a lockout won't be fixed by retrying
                 throw;
             }
             catch (Exception ex)
@@ -650,6 +667,14 @@ public class GlucoseMonitor : IDisposable
         // The tray icon shows one balloon at a time, so everything due now is
         // collected and sent as a single notification.
         var due = new List<(string Title, string Message)>();
+
+        // An old reading must not alert as if it were current; only the stale-data alert applies.
+        if (DateTime.UtcNow - reading.Date > StaleThreshold)
+        {
+            QueueStaleAlert(due);
+            SendAlerts(due);
+            return;
+        }
 
         // Level alerts — mutually exclusive, checked in priority order
         if (reading.Value < Settings.AlertUrgentLowThresholdMgdL && Settings.AlertUrgentLowEnabled)

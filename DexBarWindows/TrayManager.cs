@@ -29,6 +29,7 @@ public class TrayManager : IDisposable
     private readonly NotifyIcon      _notifyIcon;
     private readonly ToolStripMenuItem _refreshItem;
     private readonly UpdateChecker   _updateChecker;
+    private readonly System.Windows.Forms.Timer _staleTimer;
 
     private PopupWindow?    _popup;
     private SettingsWindow? _settingsWindow;
@@ -85,6 +86,11 @@ public class TrayManager : IDisposable
                 "The settings file couldn't be read. Check your username and alert thresholds.");
         }
 
+        // Redraw once a minute so an old reading turns grey even when no poll happens.
+        _staleTimer = new System.Windows.Forms.Timer { Interval = 60_000 };
+        _staleTimer.Tick += (_, _) => HandleUpdate();
+        _staleTimer.Start();
+
         AutoStart();
     }
 
@@ -135,6 +141,13 @@ public class TrayManager : IDisposable
                         System.Windows.Application.Current.Dispatcher.Invoke(OpenSettings);
                     return;
                 }
+                catch (DexcomException ex) when (ex.ErrorType == DexcomErrorType.TooManyAttempts)
+                {
+                    // Retrying a lockout only prolongs it; wait for the user to reconnect.
+                    if (_monitor.SuccessfulStarts == startsBefore)
+                        _monitor.ReportConnectFailure(ex.Message);
+                    return;
+                }
                 catch
                 {
                     if (_monitor.SuccessfulStarts != startsBefore) return;
@@ -164,13 +177,21 @@ public class TrayManager : IDisposable
         if (reading is not null)
         {
             var label = reading.DisplayValue(settings.Unit);
-            var color = settings.ColoredTrayIcon
-                ? ParseGdiColor(settings.GlucoseColor(reading.Value))
-                : Color.White;
+            var stale = _monitor.IsStale;
+            var color = stale
+                ? Color.Gray
+                : settings.ColoredTrayIcon
+                    ? ParseGdiColor(settings.GlucoseColor(reading.Value))
+                    : Color.White;
 
             UpdateIcon(label, color);
 
             var tooltip = $"DexBar  {label} {reading.Trend.Arrow()}";
+            if (stale)
+            {
+                var ageMinutes = (int)(DateTime.UtcNow - reading.Date).TotalMinutes;
+                tooltip = $"DexBar OLD {label} ({ageMinutes}m ago)";
+            }
             if (settings.ShowDelta && _monitor.GlucoseDelta is int delta)
             {
                 var sign = delta >= 0 ? "+" : "";
@@ -386,6 +407,8 @@ public class TrayManager : IDisposable
         if (_disposed) return;
         _disposed = true;
 
+        _staleTimer.Stop();
+        _staleTimer.Dispose();
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
         _updateChecker.Dispose();

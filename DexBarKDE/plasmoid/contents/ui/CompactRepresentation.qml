@@ -19,6 +19,16 @@ MouseArea {
     property bool hasError: false
     property bool useMmol: false
 
+    property int _staleTick: 0
+    readonly property bool isStale: _staleTick >= 0 && reading !== null && Dexcom.isStale(reading.timestampMs)
+
+    Timer {
+        interval: 30000
+        repeat: true
+        running: root.reading !== null
+        onTriggered: root._staleTick++
+    }
+
     Layout.minimumWidth: label.implicitWidth + Kirigami.Units.largeSpacing * 2
     Layout.preferredWidth: Layout.minimumWidth
 
@@ -47,9 +57,10 @@ MouseArea {
             var arrow = _trendArrow(root.reading.trend)
             var parts = val + " " + arrow
             if (root.delta !== "") parts += " " + root.delta
+            if (root.isStale) parts = "⚠ " + parts
             return parts
         }
-        color: root.reading !== null ? _glucoseColor(root.reading.value) : Kirigami.Theme.disabledTextColor
+        color: (root.reading !== null && !root.isStale) ? _glucoseColor(root.reading.value) : Kirigami.Theme.disabledTextColor
         font.bold: true
         font.pointSize: Math.max(8, Kirigami.Theme.defaultFont.pointSize)
     }

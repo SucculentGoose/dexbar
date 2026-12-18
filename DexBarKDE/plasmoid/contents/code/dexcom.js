@@ -14,6 +14,7 @@ const APP_ID = "d8665ade-9673-4e27-9ff6-92db4ce13d13"
 // Error strings passed to onError; main.qml branches on these.
 const ERR_INVALID_CREDENTIALS = "Invalid credentials."
 const ERR_SESSION_EXPIRED     = "Session expired."
+const ERR_LOCKED_OUT          = "Too many login attempts, try again later."
 
 const STALE_MINUTES = 20
 const READING_INTERVAL_MS = 5 * 60 * 1000
@@ -105,6 +106,7 @@ function serverErrorMessage(responseText) {
     let code = null
     try { code = JSON.parse(responseText).Code } catch(e) {}
     if (code === "SessionIdNotFound" || code === "SessionNotValid") return ERR_SESSION_EXPIRED
+    if (typeof code === "string" && code.indexOf("MaxAttempts") !== -1) return ERR_LOCKED_OUT
     if (typeof code === "string" && (code.indexOf("Password") !== -1 || code.indexOf("AccountNotFound") !== -1))
         return ERR_INVALID_CREDENTIALS
     return "Dexcom server error (HTTP 500)."

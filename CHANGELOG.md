@@ -5,6 +5,25 @@ All notable changes to DexBar will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.5] - 2026-12-18
+
+### Fixed (macOS, Linux, Windows, KDE Plasma)
+- Low, high and trend alerts are no longer repeated for a reading that is more than 20 minutes old
+- Switching to a different Dexcom account no longer mixes the previous account's readings into the chart, Time in Range and GMI
+- If Dexcom locks the account after too many login attempts, DexBar now says so and stops trying to log in again, instead of showing a generic server error
+
+### Fixed (Linux)
+- Opening Settings no longer turns off alerts, resets alert thresholds or switches off the coloured tray icon
+
+### Fixed (Windows)
+- An old reading, including one loaded from disk at startup, is now shown in grey with its age in the tray tooltip, and the popup's stale warning appears in every state
+
+### Fixed (KDE Plasma)
+- The panel now greys out and marks a reading that is more than 20 minutes old, and the popup's reading age and stale warning keep updating while no new data arrives
+- Changing the username or password in the widget settings now reconnects with the new account right away
+- A session that Dexcom keeps rejecting no longer causes endless back-to-back login attempts
+- The chart axis now uses mmol/L when that unit is selected
+
 ## [1.9.4] - 2026-12-17
 
 ### Fixed (macOS, Linux)
