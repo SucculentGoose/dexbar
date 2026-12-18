@@ -7,6 +7,7 @@ import Foundation
 @MainActor
 final class SettingsWindow {
     private var window: GWidget?
+    private var isLoading = false
     private weak var monitor: GlucoseMonitorLinux?
 
     // Account tab
@@ -270,6 +271,8 @@ final class SettingsWindow {
 
     private func loadCurrentSettings() {
         guard let monitor else { return }
+        isLoading = true
+        defer { isLoading = false }
         let defaults = UserDefaults.standard
 
         if let username = defaults.string(forKey: "dexcomUsername") {
@@ -362,7 +365,7 @@ final class SettingsWindow {
     }
 
     private func saveDisplaySettings() {
-        guard let monitor else { return }
+        guard let monitor, !isLoading else { return }
         let unitIdx = gtk_combo_box_get_active(asCombo(unitCombo))
         if unitIdx >= 0 { monitor.unit = GlucoseUnit.allCases[Int(unitIdx)] }
         let refreshIdx = gtk_combo_box_get_active(asCombo(refreshCombo))
@@ -372,7 +375,7 @@ final class SettingsWindow {
     }
 
     private func saveAlertSettings() {
-        guard let monitor else { return }
+        guard let monitor, !isLoading else { return }
         monitor.alertUrgentHighEnabled = gtk_check_button_get_active(asCheck(urgentHighCheck)) != 0
         monitor.alertUrgentHighThresholdMgdL = gtk_spin_button_get_value(asSpin(urgentHighSpin))
         monitor.alertHighEnabled = gtk_check_button_get_active(asCheck(highCheck)) != 0
@@ -387,6 +390,7 @@ final class SettingsWindow {
     }
 
     private func handleAutoStartToggle() {
+        if isLoading { return }
         if gtk_check_button_get_active(asCheck(autoStartCheck)) != 0 {
             AutoStart.enable()
         } else {

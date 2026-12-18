@@ -25,6 +25,7 @@ PlasmoidItem {
     property var nextRefreshMs: 0            // timestamp of next scheduled fetch
     property bool _initialFetchDone: false
     property bool _loginInFlight: false
+    property bool _reauthPending: false      // a login triggered by an expired session has not yet fetched successfully
     property int _generation: 0              // bumped to ignore callbacks of obsolete requests
     property var _xhr: null                  // request guarded by requestWatchdog
     property int _stalePolls: 0              // polls in a row without a new reading
@@ -157,11 +158,23 @@ PlasmoidItem {
         }
     }
 
+    // Saving both fields fires two change signals; wait so only one login happens.
+    // disconnect() also clears the previous account's readings.
+    Timer {
+        id: credentialsChangedTimer
+        interval: 500
+        repeat: false
+        onTriggered: {
+            root.disconnect()
+            root._maybeAutoConnect()
+        }
+    }
+
     // Re-connect when credentials are saved in settings
     Connections {
         target: Plasmoid.configuration
-        function onUsernameChanged() { root._maybeAutoConnect() }
-        function onPasswordChanged() { root._maybeAutoConnect() }
+        function onUsernameChanged() { credentialsChangedTimer.restart() }
+        function onPasswordChanged() { credentialsChangedTimer.restart() }
         function onRegionChanged()   {
             const url = Dexcom.BASE_URLS[Plasmoid.configuration.region] || Dexcom.BASE_URLS["US"]
             // Abandon a login that is still running against the previous region
@@ -237,6 +250,7 @@ PlasmoidItem {
                 requestWatchdog.stop()
                 const previousMs = root.currentReading ? root.currentReading.timestampMs : 0
                 root._initialFetchDone = true
+                root._reauthPending = false
                 root.readingHistory = Dexcom.mergeReadings(root.readingHistory, readings, 25920)
                 root.currentReading = root.readingHistory[0]
                 // Manual refreshes don't count toward the stale-poll backoff.
@@ -256,7 +270,12 @@ PlasmoidItem {
                 if (err === Dexcom.ERR_SESSION_EXPIRED) {
                     root._sessionId = ""
                     root.isConnected = false
-                    if (root._hasCredentials()) {
+                    if (root._reauthPending) {
+                        // The new session was rejected too: wait for the poll timer
+                        root._reauthPending = false
+                        root._setError("Session expired, retrying later")
+                    } else if (root._hasCredentials()) {
+                        root._reauthPending = true
                         root._maybeAutoConnect()
                     } else {
                         root._setError("Session expired, log in again")
@@ -275,6 +294,7 @@ PlasmoidItem {
         root._loginInFlight = false
         root.isLoading = false
         root._stalePolls = 0
+        root._reauthPending = false
         root._sessionId = ""
         root.isConnected = false
         root.currentReading = null
@@ -343,7 +363,7 @@ PlasmoidItem {
         root.errorMessage = msg
         root.isLoading = false
         // Don't auto-retry credential failures — repeated bad logins can lock the account
-        if (msg === Dexcom.ERR_INVALID_CREDENTIALS) return
+        if (msg === Dexcom.ERR_INVALID_CREDENTIALS || msg === Dexcom.ERR_LOCKED_OUT) return
         if (root._hasCredentials()) {
             pollTimer.interval = 60000  // retry in 1 minute on error
             pollTimer.restart()
@@ -381,6 +401,8 @@ PlasmoidItem {
     // Send a Plasma notification if outside cooldown (15 min)
     function _checkAlerts(reading) {
         if (!Plasmoid.configuration.enableAlerts || !reading) return
+        // An old reading must not alert as if it were current
+        if (Dexcom.isStale(reading.timestampMs)) return
         const val = reading.value
         const now = Date.now()
         const cooldownMs = 15 * 60 * 1000

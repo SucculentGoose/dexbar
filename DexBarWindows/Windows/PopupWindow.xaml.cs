@@ -152,7 +152,7 @@ public partial class PopupWindow : Window
         var state    = _monitor.State;
 
         // Stale banner
-        bool isStale = _monitor.IsStale && state is MonitorState.Connected;
+        bool isStale = reading is not null && _monitor.IsStale;
         StalePanel.Visibility = isStale ? Visibility.Visible : Visibility.Collapsed;
 
         // Glucose value + trend text

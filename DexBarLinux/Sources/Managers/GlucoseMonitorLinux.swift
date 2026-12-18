@@ -238,6 +238,9 @@ final class GlucoseMonitorLinux {
         } catch DexcomError.invalidCredentials {
             stopPolling(credentialsError: DexcomError.invalidCredentials.localizedDescription)
             return
+        } catch DexcomError.tooManyAttempts {
+            stopPolling(credentialsError: DexcomError.tooManyAttempts.localizedDescription)
+            return
         } catch {
             // Often the network isn't up yet at login — keep retrying.
             state = .error(error.localizedDescription)
@@ -247,6 +250,14 @@ final class GlucoseMonitorLinux {
         }
         // Disconnected or reconnected while logging in.
         guard generation == sessionGeneration else { return }
+        // A different account must not inherit the previous account's readings.
+        let accountKey = username.lowercased() + "|" + region.rawValue
+        if let savedKey = defaults.string(forKey: "historyAccount"), savedKey != accountKey {
+            recentReadings = []
+            currentReading = nil
+            saveReadings()
+        }
+        defaults.set(accountKey, forKey: "historyAccount")
         await refresh(initialLoad: true)
     }
 
@@ -463,6 +474,9 @@ final class GlucoseMonitorLinux {
             } catch DexcomError.invalidCredentials {
                 stopPolling(credentialsError: "Dexcom rejected the saved password — reconnect in Settings")
                 return
+            } catch DexcomError.tooManyAttempts {
+                stopPolling(credentialsError: DexcomError.tooManyAttempts.localizedDescription)
+                return
             } catch DexcomError.sessionExpired where attempt < delays.count - 1 {
                 // Still failing — try again after next delay
                 continue
@@ -476,6 +490,8 @@ final class GlucoseMonitorLinux {
     }
 
     private func evaluateAlerts(reading: GlucoseReading) {
+        // An old reading must not alert as if it were current; the stale-data alert covers it.
+        guard Date().timeIntervalSince(reading.date) <= Self.staleThreshold else { return }
 #if canImport(CLibNotify)
         let nm = LinuxNotificationManager.shared
         let displayVal = reading.displayValue(unit: unit)
