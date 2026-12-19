@@ -65,6 +65,18 @@
                 type="application/zip"
             />
         </item>
+        <item>
+            <title>DexBar KDE 1.9.6</title>
+            <pubDate>Sat, 19 Dec 2026 14:07:30 +0000</pubDate>
+            <sparkle:version>1.9.6</sparkle:version>
+            <sparkle:shortVersionString>1.9.6</sparkle:shortVersionString>
+            <enclosure
+                url="https://github.com/SucculentGoose/dexbar/releases/download/v1.9.6/org.kde.plasma.dexbar-v1.9.6.plasmoid"
+                length="1226447"
+                sha256="3beeadd2791e735a502eee236c98008dee9d17b4539622dca48a3d712f4cbcca"
+                type="application/zip"
+            />
+        </item>
         <!-- KDE releases are added here automatically by the GitHub Actions release workflow -->
     </channel>
 </rss>
