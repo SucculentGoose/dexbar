@@ -506,6 +506,8 @@ public class GlucoseMonitor : IDisposable
                         State = new MonitorState.Error(rejectMessage);
                         NextRefreshDate = null;
                         NotifyUpdate();
+                        // Polling has stopped, so no later check would warn that alerts are off.
+                        OnAlert?.Invoke("DexBar stopped monitoring", rejectMessage);
                     });
                     return false;
                 }

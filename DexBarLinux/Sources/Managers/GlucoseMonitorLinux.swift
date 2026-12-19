@@ -296,6 +296,15 @@ final class GlucoseMonitorLinux {
         credentialsRejected = true
         state = .error(message)
         onUpdate?()
+#if canImport(CLibNotify)
+        // Polling has stopped, so no later check would warn that alerts are off.
+        LinuxNotificationManager.shared.send(
+            type: .monitoringStopped,
+            title: "DexBar stopped monitoring",
+            body: "\(message) Reconnect in Settings.",
+            urgent: true
+        )
+#endif
     }
 
     private func autoConnectIfNeeded() async {

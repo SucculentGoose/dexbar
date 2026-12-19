@@ -9,12 +9,19 @@ actor NotificationManager {
     private let cooldown: TimeInterval = 15 * 60 // 15 minutes between same-type alerts
 
     enum AlertType: String {
-        case urgentHigh, high, urgentLow, low, risingFast, droppingFast, staleData
+        case urgentHigh, high, urgentLow, low, risingFast, droppingFast, staleData, monitoringStopped
     }
 
     func requestPermission() async {
         let center = UNUserNotificationCenter.current()
-        _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
+        do {
+            let granted = try await center.requestAuthorization(options: [.alert, .sound, .badge])
+            if !granted {
+                NSLog("DexBar: notification permission not granted; glucose alerts will not be shown")
+            }
+        } catch {
+            NSLog("DexBar: notification permission request failed: \(error.localizedDescription)")
+        }
     }
 
     func send(type: AlertType, title: String, body: String, isCritical: Bool = false) async {
@@ -39,7 +46,9 @@ actor NotificationManager {
         do {
             try await UNUserNotificationCenter.current().add(request)
             lastNotified[type] = now
-        } catch {}
+        } catch {
+            NSLog("DexBar: could not show notification: \(error.localizedDescription)")
+        }
     }
 
     func resetCooldowns() {

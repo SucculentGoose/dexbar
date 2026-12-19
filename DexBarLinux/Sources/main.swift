@@ -36,7 +36,7 @@ MainActor.assumeIsolated {
     let updater  = LinuxUpdater()
 
     popup.onOpenSettings = { settings.show() }
-    popup.onCheckUpdates = { updater.checkForUpdates() }
+    popup.onCheckUpdates = { updater.checkForUpdates(manual: true) }
 
     let tray = TrayIcon(
         monitor: monitor,
