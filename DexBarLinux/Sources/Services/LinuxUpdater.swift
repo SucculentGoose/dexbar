@@ -17,15 +17,28 @@ final class LinuxUpdater {
     /// Called during download/install to update the tray menu item label.
     var onStatusChange: ((_ text: String) -> Void)?
 
-    func checkForUpdates() {
+    /// `manual` checks report "up to date" and failures in the status label;
+    /// a failed automatic check is retried after 5 minutes (up to 3 times) instead of a day.
+    func checkForUpdates(manual: Bool = false, retriesLeft: Int = 3) {
         Task { @MainActor in
-            guard let (version, url) = await fetchLatest() else { return }
+            guard let (version, url) = await fetchLatest() else {
+                fputs("Update check failed\n", stderr)
+                if manual {
+                    onStatusChange?("⚠ Update check failed")
+                } else if retriesLeft > 0 {
+                    try? await Task.sleep(nanoseconds: 300_000_000_000)
+                    checkForUpdates(manual: false, retriesLeft: retriesLeft - 1)
+                }
+                return
+            }
             if isNewer(version, than: AppVersion.current) {
                 onUpdateAvailable?(version) { [weak self] in
                     Task { @MainActor in
                         await self?.downloadAndInstall(version: version, from: url)
                     }
                 }
+            } else if manual {
+                onStatusChange?("You're up to date")
             }
         }
     }
@@ -33,7 +46,8 @@ final class LinuxUpdater {
     // MARK: - Private: version check
 
     private func fetchLatest() async -> (String, URL)? {
-        guard let (data, _) = try? await URLSession.shared.data(from: feedURL),
+        guard let (data, response) = try? await URLSession.shared.data(from: feedURL),
+              (response as? HTTPURLResponse)?.statusCode == 200,
               let xml = String(data: data, encoding: .utf8) else { return nil }
         return parseLatest(from: xml)
     }
@@ -127,8 +141,17 @@ final class LinuxUpdater {
         let mv = Process()
         mv.executableURL = URL(fileURLWithPath: "/bin/mv")
         mv.arguments     = ["-f", newBinary.path, stagePath]
+        let expectedSize = (try? FileManager.default.attributesOfItem(atPath: newBinary.path)[.size] as? NSNumber)?.intValue
         do { try mv.run(); mv.waitUntilExit() } catch {
+            try? FileManager.default.removeItem(atPath: stagePath)
             onStatusChange?("⚠ Install failed")
+            return
+        }
+        // A failed or partial cross-filesystem copy must never replace the working binary.
+        let stagedSize = (try? FileManager.default.attributesOfItem(atPath: stagePath)[.size] as? NSNumber)?.intValue
+        guard mv.terminationStatus == 0, let expectedSize, stagedSize == expectedSize else {
+            try? FileManager.default.removeItem(atPath: stagePath)
+            onStatusChange?("⚠ Install failed (copy incomplete)")
             return
         }
         // rename() is atomic on the same filesystem

@@ -15,6 +15,7 @@ final class TrayIcon {
 
     // D-Bus
     private var busOwnerId: guint = 0
+    private var watcherId: guint = 0
     private var connection: OpaquePointer?  // GDBusConnection
     private var registrationId: guint = 0
 
@@ -120,6 +121,21 @@ final class TrayIcon {
             Unmanaged.passUnretained(self).toOpaque(),
             nil
         )
+
+        // Register again whenever the tray host (re)appears, e.g. a panel started late or restarted.
+        watcherId = g_bus_watch_name(
+            G_BUS_TYPE_SESSION,
+            "org.kde.StatusNotifierWatcher",
+            G_BUS_NAME_WATCHER_FLAGS_NONE,
+            { _, _, _, userData in
+                guard let userData else { return }
+                let tray = Unmanaged<TrayIcon>.fromOpaque(userData).takeUnretainedValue()
+                tray.registerWithWatcher()
+            },
+            nil,
+            Unmanaged.passUnretained(self).toOpaque(),
+            nil
+        )
     }
 
     private func onBusAcquired(connection: OpaquePointer) {
@@ -201,7 +217,18 @@ final class TrayIcon {
             nil,
             G_DBUS_CALL_FLAGS_NONE,
             -1,
-            nil, nil, nil
+            nil,
+            { source, result, _ in
+                var error: UnsafeMutablePointer<GError>?
+                if let reply = g_dbus_connection_call_finish(OpaquePointer(source), result, &error) {
+                    g_variant_unref(reply)
+                }
+                if let error {
+                    fputs("Tray registration failed: \(String(cString: error.pointee.message))\n", stderr)
+                    g_error_free(error)
+                }
+            },
+            nil
         )
     }
 

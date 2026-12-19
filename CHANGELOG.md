@@ -5,6 +5,20 @@ All notable changes to DexBar will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.6] - 2026-12-19
+
+### Fixed (macOS, Linux, Windows)
+- If Dexcom rejects the saved password or locks the account, DexBar now sends a notification that it has stopped monitoring, so you know alerts are off until you reconnect
+
+### Fixed (macOS)
+- If the saved password can't be read from the Keychain at launch, DexBar now shows an error instead of silently staying disconnected
+- Failed notifications and a denied notification permission are now written to the log instead of being ignored
+
+### Fixed (Linux)
+- The tray icon now reappears if the panel or tray starts late or restarts
+- A failed or incomplete download copy during an update no longer replaces the working app
+- "Check for Updates…" now says when you are up to date or when the check failed, and a failed automatic check is retried after a few minutes
+
 ## [1.9.5] - 2026-12-18
 
 ### Fixed (macOS, Linux, Windows, KDE Plasma)

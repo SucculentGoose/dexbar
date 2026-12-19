@@ -217,9 +217,16 @@ final class GlucoseMonitor {
         guard !credentialsRejected else { return }
         let username = defaults.string(forKey: "dexcomUsername") ?? ""
         let regionRaw = defaults.string(forKey: "dexcomRegion") ?? DexcomRegion.us.rawValue
-        guard !username.isEmpty,
-              let password = try? KeychainService.load(key: "password"),
-              !password.isEmpty else { return }
+        guard !username.isEmpty else { return }
+        let password: String?
+        do {
+            password = try KeychainService.load(key: "password")
+        } catch {
+            // Don't retry in a loop: that could repeat the Keychain permission prompt.
+            state = .error("Couldn't read the saved password from the Keychain — reconnect in Settings")
+            return
+        }
+        guard let password, !password.isEmpty else { return }
         let region = DexcomRegion(rawValue: regionRaw) ?? .us
         await start(username: username, password: password, region: region)
     }
@@ -298,6 +305,15 @@ final class GlucoseMonitor {
         service = nil
         credentialsRejected = true
         state = .error(message)
+        // Polling has stopped, so no later check would warn that alerts are off.
+        Task {
+            await NotificationManager.shared.send(
+                type: .monitoringStopped,
+                title: "DexBar stopped monitoring",
+                body: "\(message) Reconnect in Settings.",
+                isCritical: true
+            )
+        }
     }
 
     /// Schedule the next auto-refresh at `lastReadingDate + refreshInterval`.

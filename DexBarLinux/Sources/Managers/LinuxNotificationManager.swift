@@ -8,7 +8,7 @@ final class LinuxNotificationManager: @unchecked Sendable {
     static let shared = LinuxNotificationManager()
 
     enum AlertType: String {
-        case urgentHigh, high, urgentLow, low, risingFast, droppingFast, staleData
+        case urgentHigh, high, urgentLow, low, risingFast, droppingFast, staleData, monitoringStopped
     }
 
     private let lock = NSLock()
