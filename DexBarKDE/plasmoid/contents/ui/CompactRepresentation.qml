@@ -50,17 +50,17 @@ MouseArea {
         anchors.centerIn: parent
         visible: !busyIndicator.visible
         text: {
-            if (root.reading === null) return "--"
+            if (root.reading === null) return root.hasError ? "⚠ --" : "--"
             var val = root.useMmol
                 ? (root.reading.value / 18.0).toFixed(1)
                 : String(root.reading.value)
             var arrow = _trendArrow(root.reading.trend)
             var parts = val + " " + arrow
             if (root.delta !== "") parts += " " + root.delta
-            if (root.isStale) parts = "⚠ " + parts
+            if (root.isStale || root.hasError) parts = "⚠ " + parts
             return parts
         }
-        color: (root.reading !== null && !root.isStale) ? _glucoseColor(root.reading.value) : Kirigami.Theme.disabledTextColor
+        color: (root.reading !== null && !root.isStale && !root.hasError) ? _glucoseColor(root.reading.value) : Kirigami.Theme.disabledTextColor
         font.bold: true
         font.pointSize: Math.max(8, Kirigami.Theme.defaultFont.pointSize)
     }

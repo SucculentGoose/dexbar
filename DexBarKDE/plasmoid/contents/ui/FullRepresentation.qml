@@ -535,7 +535,7 @@ PlasmaExtras.Representation {
                         }
 
                         PlasmaComponents3.Label {
-                            visible: root._gmi() >= 0 && root.statsRangeDays < 14
+                            visible: root._gmi() >= 0 && root._actualDataDays() < 13.5
                             text: "⚠"
                             font.pointSize: Kirigami.Theme.smallFont.pointSize
                         }
@@ -553,7 +553,7 @@ PlasmaExtras.Representation {
                             var stats = root._tirStats()
                             var days = root._actualDataDays()
                             var dayStr = days.toFixed(1) + "d of data"
-                            if (root.statsRangeDays >= 14) return "Based on " + dayStr
+                            if (days >= 13.5) return "Based on " + dayStr
                             return "Based on " + dayStr + " — 14d+ recommended"
                         }
                         font.pointSize: Kirigami.Theme.smallFont.pointSize - 1
