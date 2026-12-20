@@ -175,6 +175,7 @@ PlasmoidItem {
         target: Plasmoid.configuration
         function onUsernameChanged() { credentialsChangedTimer.restart() }
         function onPasswordChanged() { credentialsChangedTimer.restart() }
+        function onUseMmolChanged()  { root.glucoseDelta = root._computeDelta(root.readingHistory) }
         function onRegionChanged()   {
             const url = Dexcom.BASE_URLS[Plasmoid.configuration.region] || Dexcom.BASE_URLS["US"]
             // Abandon a login that is still running against the previous region
@@ -363,7 +364,13 @@ PlasmoidItem {
         root.errorMessage = msg
         root.isLoading = false
         // Don't auto-retry credential failures — repeated bad logins can lock the account
-        if (msg === Dexcom.ERR_INVALID_CREDENTIALS || msg === Dexcom.ERR_LOCKED_OUT) return
+        if (msg === Dexcom.ERR_INVALID_CREDENTIALS || msg === Dexcom.ERR_LOCKED_OUT) {
+            glucoseNotification.title = "DexBar stopped monitoring"
+            glucoseNotification.text = msg + " Glucose alerts are off until you reconnect."
+            glucoseNotification.iconName = "dialog-warning"
+            glucoseNotification.sendEvent()
+            return
+        }
         if (root._hasCredentials()) {
             pollTimer.interval = 60000  // retry in 1 minute on error
             pollTimer.restart()
