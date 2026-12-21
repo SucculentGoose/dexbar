@@ -5,6 +5,14 @@ All notable changes to DexBar will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.7] - 2026-12-20
+
+### Fixed (KDE Plasma)
+- The panel now shows a warning sign, and greys out the last reading, when DexBar has hit an error
+- If Dexcom rejects the saved password or locks the account, the widget now sends a notification that it has stopped monitoring, so you know alerts are off until you reconnect
+- Switching between mg/dL and mmol/L now updates the change value straight away
+- The GMI warning and "14d+ recommended" note now depend on how much data you actually have, not on the time range selected
+
 ## [1.9.6] - 2026-12-19
 
 ### Fixed (macOS, Linux, Windows)
