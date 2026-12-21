@@ -6,8 +6,9 @@ struct SettingsView: View {
     @EnvironmentObject private var sparkle: SparkleController
 
     // Account
-    @AppStorage("dexcomUsername") private var username = ""
-    @AppStorage("dexcomRegion") private var regionRaw = DexcomRegion.us.rawValue
+    // Username and region are saved only after a successful login, so not @AppStorage.
+    @State private var username = ""
+    @State private var regionRaw = DexcomRegion.us.rawValue
     @State private var password = ""
     @State private var connectionStatus: String = ""
     @State private var isConnecting = false
@@ -335,6 +336,8 @@ struct SettingsView: View {
     }
 
     private func loadPassword() {
+        username = UserDefaults.standard.string(forKey: "dexcomUsername") ?? ""
+        regionRaw = UserDefaults.standard.string(forKey: "dexcomRegion") ?? DexcomRegion.us.rawValue
         password = (try? KeychainService.load(key: "password")) ?? ""
         // Sync AppStorage values to monitor
         monitor.unit = unit
@@ -356,15 +359,21 @@ struct SettingsView: View {
     private func connect() async {
         isConnecting = true
         connectionStatus = ""
-        do {
-            try KeychainService.save(key: "password", value: password)
-        } catch {
-            connectionStatus = "Keychain error"
-            isConnecting = false
-            return
+        // Snapshot, so edits made while logging in aren't saved as if they had worked.
+        let typedUsername = self.username
+        let typedPassword = self.password
+        let typedRegion = self.region
+        await monitor.start(username: typedUsername, password: typedPassword, region: typedRegion) {
+            do {
+                try KeychainService.save(key: "password", value: typedPassword)
+                UserDefaults.standard.set(typedUsername, forKey: "dexcomUsername")
+                UserDefaults.standard.set(typedRegion.rawValue, forKey: "dexcomRegion")
+            } catch {
+                connectionStatus = "Keychain error"
+            }
         }
-        await monitor.start(username: username, password: password, region: region)
         isConnecting = false
+        guard connectionStatus.isEmpty else { return }
         switch monitor.state {
         case .connected:
             connectionStatus = "✓ Connected"

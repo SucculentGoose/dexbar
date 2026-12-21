@@ -281,13 +281,16 @@ final class SettingsWindow {
         // Don't populate the password field with the real value — just show a placeholder
         // so the user knows a password is saved without exposing it.
 #if canImport(CLibSecret)
-        let hasSavedPassword = SecretServiceStorage.load(key: "password") != nil
+        Task { @MainActor in
+            if await SecretServiceStorage.load(key: "password") != nil {
+                gtk_entry_set_placeholder_text(asEntry(self.passwordEntry), "●●●●●●●● (saved)")
+            }
+        }
 #else
-        let hasSavedPassword = defaults.string(forKey: "dexcomPasswordFallback") != nil
-#endif
-        if hasSavedPassword {
+        if defaults.string(forKey: "dexcomPasswordFallback") != nil {
             gtk_entry_set_placeholder_text(asEntry(passwordEntry), "●●●●●●●● (saved)")
         }
+#endif
         let regionIdx = DexcomRegion.allCases.firstIndex(of: monitor.region).map { gint($0) } ?? 0
         gtk_combo_box_set_active(asCombo(regionCombo), regionIdx)
 
@@ -321,45 +324,43 @@ final class SettingsWindow {
         let regionIdx = gtk_combo_box_get_active(asCombo(regionCombo))
         let region = DexcomRegion.allCases[max(0, Int(regionIdx))]
 
-        // If the field is empty, fall back to whatever is already saved in the keyring
-        let password: String
-        if !typedPassword.isEmpty {
-            password = typedPassword
-        } else {
-#if canImport(CLibSecret)
-            guard let saved = monitor.unsavedPassword ?? SecretServiceStorage.load(key: "password"), !saved.isEmpty else {
-                gtk_label_set_text(asLabel(connectionStatusLabel), "Enter username and password")
-                return
-            }
-            password = saved
-#else
-            guard let saved = UserDefaults.standard.string(forKey: "dexcomPasswordFallback"), !saved.isEmpty else {
-                gtk_label_set_text(asLabel(connectionStatusLabel), "Enter username and password")
-                return
-            }
-            password = saved
-#endif
-        }
-
         guard !username.isEmpty else {
             gtk_label_set_text(asLabel(connectionStatusLabel), "Enter username and password")
             return
         }
 
-        UserDefaults.standard.set(username, forKey: "dexcomUsername")
-        monitor.region = region
-
-        if !typedPassword.isEmpty {
-#if canImport(CLibSecret)
-            let stored = SecretServiceStorage.save(key: "password", value: password)
-            monitor.unsavedPassword = stored ? nil : password
-#else
-            UserDefaults.standard.set(password, forKey: "dexcomPasswordFallback")
-#endif
-        }
-
         Task { @MainActor in
-            await monitor.start(username: username, password: password, region: region)
+            // If the field is empty, fall back to whatever is already saved in the keyring
+            var password = typedPassword
+            if password.isEmpty {
+#if canImport(CLibSecret)
+                var saved = monitor.unsavedPassword
+                if saved == nil { saved = await SecretServiceStorage.load(key: "password") }
+#else
+                let saved = UserDefaults.standard.string(forKey: "dexcomPasswordFallback")
+#endif
+                password = saved ?? ""
+            }
+            guard !password.isEmpty else {
+                gtk_label_set_text(asLabel(self.connectionStatusLabel), "Enter username and password")
+                return
+            }
+
+            // Nothing is saved unless the login succeeds, so a typo can't replace a good password.
+            await monitor.start(username: username, password: password, region: region) {
+                UserDefaults.standard.set(username, forKey: "dexcomUsername")
+                monitor.region = region
+                guard !typedPassword.isEmpty else { return }
+#if canImport(CLibSecret)
+                monitor.unsavedPassword = typedPassword
+                if await SecretServiceStorage.save(key: "password", value: typedPassword),
+                   monitor.unsavedPassword == typedPassword {
+                    monitor.unsavedPassword = nil
+                }
+#else
+                UserDefaults.standard.set(typedPassword, forKey: "dexcomPasswordFallback")
+#endif
+            }
             self.updateStatus()
         }
     }

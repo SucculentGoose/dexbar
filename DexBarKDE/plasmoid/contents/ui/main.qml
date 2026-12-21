@@ -186,6 +186,13 @@ PlasmoidItem {
                 root.isLoading = false
             }
             root._baseUrl = url
+            // A region picked in settings replaces what is remembered: saved credentials
+            // take over if there are any, otherwise the popup ones move to the new region
+            if (Plasmoid.configuration.username && Plasmoid.configuration.password) {
+                root._memUser = ""
+                root._memPass = ""
+            }
+            root._memRegion = Plasmoid.configuration.region
             if (root.isConnected) root.disconnect()
             root._maybeAutoConnect()
         }
@@ -385,10 +392,15 @@ PlasmoidItem {
 
     function _maybeAutoConnect() {
         if (root.isConnected) return
+        // The login last used wins: popup credentials are newer than the saved ones
+        // (disconnect() clears them when the saved credentials change).
+        if (root._memUser && root._memPass) {
+            root.login(root._memUser, root._memPass, root._memRegion)
+            return
+        }
         const u = Plasmoid.configuration.username
         const p = Plasmoid.configuration.password
         if (u && p) root.login(u, p, Plasmoid.configuration.region)
-        else if (root._memUser && root._memPass) root.login(root._memUser, root._memPass, root._memRegion)
     }
 
     // Schedule next poll ~15s after the next expected reading timestamp

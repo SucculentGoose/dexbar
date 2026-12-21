@@ -214,7 +214,8 @@ final class GlucoseMonitor {
     }
 
     private func autoConnectIfNeeded() async {
-        guard !credentialsRejected else { return }
+        // Don't supersede a login already in flight, such as one typed into Settings.
+        guard !credentialsRejected, startingGeneration != sessionGeneration else { return }
         let username = defaults.string(forKey: "dexcomUsername") ?? ""
         let regionRaw = defaults.string(forKey: "dexcomRegion") ?? DexcomRegion.us.rawValue
         guard !username.isEmpty else { return }
@@ -233,19 +234,32 @@ final class GlucoseMonitor {
 
     // MARK: - Lifecycle
 
-    func start(username: String, password: String, region: DexcomRegion) async {
+    /// - Parameter onAuthenticated: set for a login typed into Settings. It saves the
+    ///   credentials and runs only if the login succeeds; until then the current
+    ///   session, if any, is left in place. Nil when logging in with saved credentials.
+    func start(username: String, password: String, region: DexcomRegion,
+               onAuthenticated: (@MainActor () async -> Void)? = nil) async {
         // A newer call supersedes one still logging in, so new credentials are never dropped.
         sessionGeneration += 1
         let generation = sessionGeneration
         startingGeneration = generation
         defer { if startingGeneration == generation { startingGeneration = nil } }
         consecutiveStalePolls = 0
-        credentialsRejected = false
-        service = DexcomService(region: region)
+        let candidate = DexcomService(region: region)
+        // A login with saved credentials takes over at once, so a failure is retried.
+        if onAuthenticated == nil {
+            service = candidate
+            credentialsRejected = false
+        }
         state = .loading
         do {
-            try await service?.authenticate(username: username, password: password)
+            try await candidate.authenticate(username: username, password: password)
         } catch _ where generation != sessionGeneration {
+            return
+        } catch let error where onAuthenticated != nil {
+            // Keep the working session (and its saved password) running.
+            state = .error(error.localizedDescription)
+            if service != nil { scheduleTimer(after: currentReading?.date) }
             return
         } catch DexcomError.invalidCredentials {
             stopPolling(credentialsError: DexcomError.invalidCredentials.localizedDescription)
@@ -260,6 +274,13 @@ final class GlucoseMonitor {
         }
         // Disconnected or reconnected while logging in.
         guard generation == sessionGeneration else { return }
+        if let onAuthenticated {
+            service = candidate
+            credentialsRejected = false
+            // Saved before the first fetch, which may need them to log in again.
+            await onAuthenticated()
+            guard generation == sessionGeneration else { return }
+        }
         // A different account must not inherit the previous account's readings.
         let accountKey = username.lowercased() + "|" + region.rawValue
         if let savedKey = defaults.string(forKey: "historyAccount"), savedKey != accountKey {
