@@ -192,6 +192,17 @@
                 type="application/octet-stream"
             />
         </item>
+        <item>
+            <title>DexBar Linux 1.9.7</title>
+            <pubDate>Mon, 21 Dec 2026 00:32:35 +0000</pubDate>
+            <sparkle:version>1.9.7</sparkle:version>
+            <sparkle:shortVersionString>1.9.7</sparkle:shortVersionString>
+            <enclosure
+                url="https://github.com/SucculentGoose/dexbar/releases/download/v1.9.7/dexbar-linux-x86_64-v1.9.7.tar.gz"
+                length="1546402"
+                type="application/octet-stream"
+            />
+        </item>
         <!-- Linux releases are added here automatically by the GitHub Actions release workflow -->
     </channel>
 </rss>
