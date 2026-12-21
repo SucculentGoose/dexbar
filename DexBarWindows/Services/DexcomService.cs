@@ -82,7 +82,7 @@ public class DexcomService
                 $"{baseUrl}/General/AuthenticatePublisherAccount",
                 authBody);
 
-            accountId = StripQuotes(authResponse);
+            accountId = ParseIdReply(authResponse);
             if (string.IsNullOrEmpty(accountId) || accountId == EmptyGuid)
                 throw new DexcomException(DexcomErrorType.InvalidCredentials, "Invalid Dexcom credentials.");
         }
@@ -110,7 +110,7 @@ public class DexcomService
                 $"{baseUrl}/General/LoginPublisherAccountById",
                 loginBody);
 
-            var sessionId = StripQuotes(loginResponse);
+            var sessionId = ParseIdReply(loginResponse);
             if (string.IsNullOrEmpty(sessionId) || sessionId == EmptyGuid)
                 throw new DexcomException(DexcomErrorType.InvalidCredentials, "Invalid Dexcom credentials.");
 
@@ -245,9 +245,27 @@ public class DexcomService
         return new DexcomException(DexcomErrorType.Unknown, "Dexcom server error (HTTP 500).");
     }
 
-    /// <summary>Strips surrounding double-quotes from a Dexcom UUID response.</summary>
-    private static string StripQuotes(string value) =>
-        value.Trim().Trim('"');
+    /// <summary>
+    /// Reads a login reply, which must be a JSON string holding a UUID. Anything else
+    /// (such as a proxy or maintenance page) is a retryable parse error.
+    /// </summary>
+    private static string ParseIdReply(string body)
+    {
+        string? id = null;
+        try
+        {
+            id = JsonSerializer.Deserialize<string>(body);
+        }
+        catch (JsonException)
+        {
+            // Not a JSON string; rejected below.
+        }
+
+        if (id is null || (id.Length > 0 && !Guid.TryParse(id, out _)))
+            throw new DexcomException(DexcomErrorType.ParseError, "Unexpected login reply from Dexcom.");
+
+        return id;
+    }
 
     private static GlucoseReading? ParseRawReading(DexcomRawReading raw)
     {

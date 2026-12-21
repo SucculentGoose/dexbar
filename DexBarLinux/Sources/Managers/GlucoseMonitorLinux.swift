@@ -220,20 +220,34 @@ final class GlucoseMonitorLinux {
 
     // MARK: - Lifecycle
 
-    func start(username: String, password: String, region: DexcomRegion) async {
+    /// - Parameter onAuthenticated: set for a login typed into Settings. It saves the
+    ///   credentials and runs only if the login succeeds; until then the current
+    ///   session, if any, is left in place. Nil when logging in with saved credentials.
+    func start(username: String, password: String, region: DexcomRegion,
+               onAuthenticated: (@MainActor () async -> Void)? = nil) async {
         // A newer call supersedes one still logging in, so new credentials are never dropped.
         sessionGeneration += 1
         let generation = sessionGeneration
         startingGeneration = generation
         defer { if startingGeneration == generation { startingGeneration = nil } }
-        service = DexcomService(region: region)
+        let candidate = DexcomService(region: region)
+        // A login with saved credentials takes over at once, so a failure is retried.
+        if onAuthenticated == nil {
+            service = candidate
+            credentialsRejected = false
+        }
         state = .loading
         consecutiveStalePolls = 0
-        credentialsRejected = false
         onUpdate?()
         do {
-            try await service?.authenticate(username: username, password: password)
+            try await candidate.authenticate(username: username, password: password)
         } catch _ where generation != sessionGeneration {
+            return
+        } catch let error where onAuthenticated != nil {
+            // Keep the working session (and its saved password) running.
+            state = .error(error.localizedDescription)
+            if service != nil { scheduleTimer(after: currentReading?.date) }
+            onUpdate?()
             return
         } catch DexcomError.invalidCredentials {
             stopPolling(credentialsError: DexcomError.invalidCredentials.localizedDescription)
@@ -250,6 +264,13 @@ final class GlucoseMonitorLinux {
         }
         // Disconnected or reconnected while logging in.
         guard generation == sessionGeneration else { return }
+        if let onAuthenticated {
+            service = candidate
+            credentialsRejected = false
+            // Saved before the first fetch, which may need them to log in again.
+            await onAuthenticated()
+            guard generation == sessionGeneration else { return }
+        }
         // A different account must not inherit the previous account's readings.
         let accountKey = username.lowercased() + "|" + region.rawValue
         if let savedKey = defaults.string(forKey: "historyAccount"), savedKey != accountKey {
@@ -311,8 +332,17 @@ final class GlucoseMonitorLinux {
         guard !credentialsRejected else { return }
         let username = defaults.string(forKey: "dexcomUsername") ?? ""
         guard !username.isEmpty else { return }
+        // Don't supersede a login already in flight, such as one typed into Settings.
+        guard startingGeneration != sessionGeneration else {
+            scheduleAutoConnectRetry()
+            return
+        }
 #if canImport(CLibSecret)
-        guard let password = SecretServiceStorage.load(key: "password"), !password.isEmpty else {
+        let generation = sessionGeneration
+        let saved = await SecretServiceStorage.load(key: "password")
+        // Connected or disconnected while waiting for the keyring.
+        guard generation == sessionGeneration else { return }
+        guard let password = saved, !password.isEmpty else {
             // The keyring is often still locked or not running right after login.
             state = .error("Can't read the saved password yet — will retry")
             scheduleAutoConnectRetry()
@@ -449,7 +479,11 @@ final class GlucoseMonitorLinux {
         }
         // The keyring may only be temporarily unavailable, so keep polling and retry later.
 #if canImport(CLibSecret)
-        guard let password = unsavedPassword ?? SecretServiceStorage.load(key: "password"), !password.isEmpty else {
+        var saved = unsavedPassword
+        if saved == nil { saved = await SecretServiceStorage.load(key: "password") }
+        // Disconnected or reconnected while waiting for the keyring.
+        guard generation == sessionGeneration else { return }
+        guard let password = saved, !password.isEmpty else {
             state = .error("Session expired — reconnect in Settings")
             scheduleTimer(after: currentReading?.date)
             onUpdate?()

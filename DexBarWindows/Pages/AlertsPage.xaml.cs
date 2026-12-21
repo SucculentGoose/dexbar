@@ -9,6 +9,8 @@ public partial class AlertsPage : System.Windows.Controls.Page
     private readonly GlucoseMonitor _monitor;
     private bool _loading = true;
 
+    private const double MinGap = 5; // minimum mg/dL gap between adjacent thresholds
+
     public AlertsPage(GlucoseMonitor monitor)
     {
         _monitor = monitor;
@@ -64,6 +66,12 @@ public partial class AlertsPage : System.Windows.Controls.Page
         if (!IsLoaded) return;
         UpdateLabel(LblUrgentHigh, e.NewValue);
         if (_loading) return;
+        var allowed = Math.Max(e.NewValue, _monitor.Settings.AlertHighThresholdMgdL + MinGap);
+        if (allowed != e.NewValue)
+        {
+            SldrUrgentHigh.Value = allowed; // raises this handler again with the allowed value
+            return;
+        }
         _monitor.Settings.AlertUrgentHighThresholdMgdL = (int)e.NewValue;
         _monitor.Settings.Save();
     }
@@ -73,6 +81,14 @@ public partial class AlertsPage : System.Windows.Controls.Page
         if (!IsLoaded) return;
         UpdateLabel(LblHigh, e.NewValue);
         if (_loading) return;
+        var allowed = Math.Max(
+            Math.Min(e.NewValue, _monitor.Settings.AlertUrgentHighThresholdMgdL - MinGap),
+            _monitor.Settings.AlertLowThresholdMgdL + MinGap);
+        if (allowed != e.NewValue)
+        {
+            SldrHigh.Value = allowed;
+            return;
+        }
         _monitor.Settings.AlertHighThresholdMgdL = (int)e.NewValue;
         _monitor.Settings.Save();
     }
@@ -82,6 +98,14 @@ public partial class AlertsPage : System.Windows.Controls.Page
         if (!IsLoaded) return;
         UpdateLabel(LblLow, e.NewValue);
         if (_loading) return;
+        var allowed = Math.Max(
+            Math.Min(e.NewValue, _monitor.Settings.AlertHighThresholdMgdL - MinGap),
+            _monitor.Settings.AlertUrgentLowThresholdMgdL + MinGap);
+        if (allowed != e.NewValue)
+        {
+            SldrLow.Value = allowed;
+            return;
+        }
         _monitor.Settings.AlertLowThresholdMgdL = (int)e.NewValue;
         _monitor.Settings.Save();
     }
@@ -91,6 +115,12 @@ public partial class AlertsPage : System.Windows.Controls.Page
         if (!IsLoaded) return;
         UpdateLabel(LblUrgentLow, e.NewValue);
         if (_loading) return;
+        var allowed = Math.Min(e.NewValue, _monitor.Settings.AlertLowThresholdMgdL - MinGap);
+        if (allowed != e.NewValue)
+        {
+            SldrUrgentLow.Value = allowed;
+            return;
+        }
         _monitor.Settings.AlertUrgentLowThresholdMgdL = (int)e.NewValue;
         _monitor.Settings.Save();
     }

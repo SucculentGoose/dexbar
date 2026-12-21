@@ -5,6 +5,21 @@ All notable changes to DexBar will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.8] - 2026-12-21
+
+### Fixed (macOS, Linux)
+- A mistyped password in Settings no longer stops a working connection or replaces your saved password; new details are saved only after they log in successfully
+
+### Fixed (Linux)
+- A locked keyring no longer freezes DexBar while it waits to be unlocked
+
+### Fixed (Windows)
+- Setting the Low alert above High no longer shows a "Fatal Error" box; the alert sliders now stay in order
+- An unexpected page from Dexcom or a proxy at login is no longer treated as a successful connection
+
+### Fixed (KDE Plasma)
+- When your session expires, the widget now logs in again with the details you last typed in the popup, not older saved ones
+
 ## [1.9.7] - 2026-12-20
 
 ### Fixed (KDE Plasma)

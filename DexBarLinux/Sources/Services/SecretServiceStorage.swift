@@ -8,11 +8,25 @@ import Foundation
 struct SecretServiceStorage {
     private static let schema = "com.dexbar.app"
 
-    static func save(key: String, value: String) -> Bool {
-        dexbar_secret_store(schema, key, value) != 0
+    // The libsecret calls can block while the keyring waits to be unlocked, so they
+    // run off the main thread, which also drives GTK and all timers.
+    static func save(key: String, value: String) async -> Bool {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                continuation.resume(returning: dexbar_secret_store(schema, key, value) != 0)
+            }
+        }
     }
 
-    static func load(key: String) -> String? {
+    static func load(key: String) async -> String? {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                continuation.resume(returning: loadBlocking(key: key))
+            }
+        }
+    }
+
+    private static func loadBlocking(key: String) -> String? {
         guard let ptr = dexbar_secret_load(schema, key) else { return nil }
         let value = String(cString: ptr)
         secret_password_free(ptr)

@@ -169,7 +169,8 @@ public partial class GlucoseChartControl : UserControl
         var brush = new SolidColorBrush(Color.FromArgb(28, inRangeColor.R, inRangeColor.G, inRangeColor.B));
         double y1 = toY(highThresh);
         double y2 = toY(lowThresh);
-        dc.DrawRectangle(brush, null, new Rect(plotRect.Left, y1, plotRect.Width, y2 - y1));
+        // Saved thresholds may be out of order, and Rect rejects a negative height.
+        dc.DrawRectangle(brush, null, new Rect(plotRect.Left, Math.Min(y1, y2), plotRect.Width, Math.Abs(y2 - y1)));
     }
 
     private static void DrawThresholdLines(DrawingContext dc, Rect plotRect, Func<double, double> toY, double highThresh, double lowThresh, AppSettings settings)
