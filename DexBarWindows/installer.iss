@@ -6,7 +6,7 @@
 ;   2. iscc installer.iss
 
 #define MyAppName "DexBar"
-#define MyAppVersion "1.9.6"
+#define MyAppVersion "1.9.7"
 #define MyAppPublisher "DexBar"
 #define MyAppExeName "DexBarWindows.exe"
 #define PublishDir "bin\Release\net8.0-windows\win-x64\publish"
