@@ -44,6 +44,7 @@ public partial class AccountPage : System.Windows.Controls.Page
     private async void BtnConnect_Click(object sender, RoutedEventArgs e)
     {
         BtnConnect.IsEnabled = false;
+        BtnSignOut.IsEnabled = false;
         BtnConnect.Content = "Connecting…";
         StatusBar.IsOpen = false;
 
@@ -55,6 +56,7 @@ public partial class AccountPage : System.Windows.Controls.Page
         {
             ShowStatus(InfoBarSeverity.Error, "Username is required.", string.Empty);
             BtnConnect.IsEnabled = true;
+            BtnSignOut.IsEnabled = true;
             BtnConnect.Content = "Connect";
             return;
         }
@@ -63,6 +65,7 @@ public partial class AccountPage : System.Windows.Controls.Page
         {
             ShowStatus(InfoBarSeverity.Error, "Password is required.", string.Empty);
             BtnConnect.IsEnabled = true;
+            BtnSignOut.IsEnabled = true;
             BtnConnect.Content = "Connect";
             return;
         }
@@ -79,6 +82,7 @@ public partial class AccountPage : System.Windows.Controls.Page
             {
                 ShowStatus(InfoBarSeverity.Warning, "Connected, but saving the password failed", ex.Message);
                 BtnConnect.IsEnabled = true;
+                BtnSignOut.IsEnabled = true;
                 BtnConnect.Content = "Connect";
                 return;
             }
@@ -92,7 +96,30 @@ public partial class AccountPage : System.Windows.Controls.Page
         }
 
         BtnConnect.IsEnabled = true;
+        BtnSignOut.IsEnabled = true;
         BtnConnect.Content = "Connect";
+    }
+
+    private async void BtnSignOut_Click(object sender, RoutedEventArgs e)
+    {
+        BtnConnect.IsEnabled = false;
+        BtnSignOut.IsEnabled = false;
+        StatusBar.IsOpen = false;
+        TxtUsername.Text = string.Empty;
+        TxtPassword.Password = string.Empty;
+
+        try
+        {
+            await _monitor.SignOutAsync();
+            ShowStatus(InfoBarSeverity.Success, "Signed out", "Your saved login and reading history were removed.");
+        }
+        catch (Exception ex)
+        {
+            ShowStatus(InfoBarSeverity.Error, "Sign out failed", ex.Message);
+        }
+
+        BtnConnect.IsEnabled = true;
+        BtnSignOut.IsEnabled = true;
     }
 
     private void ShowStatus(InfoBarSeverity severity, string title, string message)

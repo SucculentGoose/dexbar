@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using Timer = System.Timers.Timer;
 using System.Xml.Linq;
@@ -87,14 +88,20 @@ public class UpdateChecker : IDisposable
         var tempPath = Path.Combine(Path.GetTempPath(), "DexBarSetup.exe");
         try
         {
-            using var response = await Http.GetAsync(downloadUrl);
+            // HttpClient's 100-second timeout would cover the whole installer if it were
+            // buffered, so read the headers first and give the body longer.
+            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(15));
+            using var response = await Http.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, cts.Token);
             response.EnsureSuccessStatusCode();
             await using var fs = File.Create(tempPath);
-            await response.Content.CopyToAsync(fs);
+            await response.Content.CopyToAsync(fs, cts.Token);
         }
         catch
         {
-            // If download fails, open the fixed releases page in the browser as fallback
+            // If download fails, say so and open the fixed releases page in the browser as fallback
+            System.Windows.MessageBox.Show(
+                "The update couldn't be downloaded. The releases page will open so you can download it there.",
+                "DexBar Update");
             TryStart(releasesPage);
             return;
         }

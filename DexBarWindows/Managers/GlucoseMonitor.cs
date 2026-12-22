@@ -304,6 +304,37 @@ public class GlucoseMonitor : IDisposable
     }
 
     /// <summary>
+    /// Stops monitoring and removes the saved login and reading history.
+    /// Must be called on the UI thread.
+    /// </summary>
+    public async Task SignOutAsync()
+    {
+        // Also ends the startup retries, which still hold the old password.
+        SuccessfulStarts++;
+        await StopAsync();
+
+        CredentialStorage.DeletePassword();
+        Settings.DexcomUsername = null;
+        Settings.Save();
+
+        // A poll still in flight could otherwise save the history again.
+        await _pollLock.WaitAsync();
+        try
+        {
+            RecentReadings = [];
+            CurrentReading = null;
+            _latestReadingDate = null;
+            LastUpdated = null;
+            SaveReadingsToDisk(RecentReadings);
+        }
+        finally
+        {
+            _pollLock.Release();
+        }
+        NotifyUpdate();
+    }
+
+    /// <summary>
     /// Triggers an immediate refresh outside of the regular schedule.
     /// </summary>
     public async Task RefreshNowAsync()

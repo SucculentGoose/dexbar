@@ -118,9 +118,9 @@ final class SettingsWindow {
         gtk_grid_attach(asGrid(grid), connectBtn, 1, row, 1, 1)
         row += 1
 
-        let disconnectBtn = gtk_button_new_with_label("Disconnect")
-        gtkConnect(disconnectBtn, signal: "clicked") { [weak self] in self?.monitor?.stop() }
-        gtk_grid_attach(asGrid(grid), disconnectBtn, 1, row, 1, 1)
+        let signOutBtn = gtk_button_new_with_label("Sign Out")
+        gtkConnect(signOutBtn, signal: "clicked") { [weak self] in self?.handleSignOut() }
+        gtk_grid_attach(asGrid(grid), signOutBtn, 1, row, 1, 1)
         row += 1
 
         connectionStatusLabel = gtk_label_new("Not connected")
@@ -357,12 +357,24 @@ final class SettingsWindow {
                    monitor.unsavedPassword == typedPassword {
                     monitor.unsavedPassword = nil
                 }
+                // Signed out while the keyring was still saving.
+                if UserDefaults.standard.string(forKey: "dexcomUsername") == nil {
+                    SecretServiceStorage.delete(key: "password")
+                }
 #else
                 UserDefaults.standard.set(typedPassword, forKey: "dexcomPasswordFallback")
 #endif
             }
             self.updateStatus()
         }
+    }
+
+    private func handleSignOut() {
+        monitor?.signOut()
+        gtk_editable_set_text(asEditable(usernameEntry), "")
+        gtk_editable_set_text(asEditable(passwordEntry), "")
+        gtk_entry_set_placeholder_text(asEntry(passwordEntry), "")
+        updateStatus()
     }
 
     private func saveDisplaySettings() {

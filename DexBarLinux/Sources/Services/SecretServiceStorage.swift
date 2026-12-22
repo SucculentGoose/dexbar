@@ -34,7 +34,10 @@ struct SecretServiceStorage {
     }
 
     static func delete(key: String) {
-        dexbar_secret_delete(schema, key)
+        // Off the main thread for the same reason as save and load.
+        DispatchQueue.global().async {
+            dexbar_secret_delete(schema, key)
+        }
     }
 }
 #endif
