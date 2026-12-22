@@ -123,6 +123,9 @@ final class GlucoseMonitor {
     }
 
     private var service: DexcomService?
+    /// Login of the current session. Re-authentication uses this rather than the saved
+    /// credentials, which may belong to another account if saving them failed.
+    private var activeLogin: (username: String, password: String, region: DexcomRegion)?
     private var timer: Timer?
     var nextRefreshDate: Date?
     /// Session generation of the login in flight.
@@ -249,6 +252,7 @@ final class GlucoseMonitor {
         // A login with saved credentials takes over at once, so a failure is retried.
         if onAuthenticated == nil {
             service = candidate
+            activeLogin = (username, password, region)
             credentialsRejected = false
         }
         state = .loading
@@ -276,6 +280,7 @@ final class GlucoseMonitor {
         guard generation == sessionGeneration else { return }
         if let onAuthenticated {
             service = candidate
+            activeLogin = (username, password, region)
             credentialsRejected = false
             // Saved before the first fetch, which may need them to log in again.
             await onAuthenticated()
@@ -299,8 +304,22 @@ final class GlucoseMonitor {
         timer = nil
         nextRefreshDate = nil
         service = nil
+        activeLogin = nil
         state = .idle
         consecutiveStalePolls = 0
+    }
+
+    /// Stops monitoring and removes the saved login and reading history.
+    func signOut() {
+        stop()
+        credentialsRejected = false
+        KeychainService.delete(key: "password")
+        defaults.removeObject(forKey: "dexcomUsername")
+        defaults.removeObject(forKey: "historyAccount")
+        currentReading = nil
+        recentReadings = []
+        lastUpdated = nil
+        saveReadings()
     }
 
     func refreshNow() async {
@@ -445,18 +464,14 @@ final class GlucoseMonitor {
     private func reAuthenticateIfPossible(generation: Int) async {
         // Disconnected or reconnected while the failing request was in flight.
         guard generation == sessionGeneration, service != nil else { return }
-        let username = defaults.string(forKey: "dexcomUsername") ?? ""
-        let regionRaw = defaults.string(forKey: "dexcomRegion") ?? DexcomRegion.us.rawValue
-        guard !username.isEmpty,
-              let password = try? KeychainService.load(key: "password"),
-              !password.isEmpty else {
+        guard let login = activeLogin else {
             state = .error("Session expired — reconnect in Settings")
             if let svc = service { await svc.clearSession() }
             guard generation == sessionGeneration else { return }
             scheduleTimer(after: currentReading?.date)
             return
         }
-        let region = DexcomRegion(rawValue: regionRaw) ?? .us
+        let (username, password, region) = login
         // Retry up to 3 times with increasing delays — the network may still be
         // reconnecting after a sleep/wake cycle when this is called.
         let delays: [UInt64] = [3_000_000_000, 5_000_000_000, 10_000_000_000]

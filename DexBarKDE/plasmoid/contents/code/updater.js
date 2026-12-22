@@ -40,7 +40,9 @@ function parseAppcast(xml) {
         if (!v || !u || !h) continue
         const version = v[1], url = u[1], sha256 = h[1].toLowerCase()
         if (!VERSION_RE.test(version) || !ASSET_URL_RE.test(url) || !SHA256_RE.test(sha256)) continue
-        if (best === null || isNewer(version, best.version)) {
+        // A re-run release appends a second item for the same version; the later one
+        // has the checksum of the file that was uploaded last.
+        if (best === null || !isNewer(best.version, version)) {
             best = { version: version, url: url, sha256: sha256 }
         }
     }

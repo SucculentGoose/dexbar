@@ -293,6 +293,24 @@ final class GlucoseMonitorLinux {
         onUpdate?()
     }
 
+    /// Stops monitoring and removes the saved login and reading history.
+    func signOut() {
+        credentialsRejected = false
+        unsavedPassword = nil
+#if canImport(CLibSecret)
+        SecretServiceStorage.delete(key: "password")
+#else
+        defaults.removeObject(forKey: "dexcomPasswordFallback")
+#endif
+        defaults.removeObject(forKey: "dexcomUsername")
+        defaults.removeObject(forKey: "historyAccount")
+        currentReading = nil
+        recentReadings = []
+        lastUpdated = nil
+        saveReadings()
+        stop()
+    }
+
     func refreshNow() async {
         await refresh(initialLoad: false, manual: true)
     }

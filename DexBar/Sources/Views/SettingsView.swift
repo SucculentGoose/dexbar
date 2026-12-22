@@ -82,6 +82,13 @@ struct SettingsView: View {
                         Task { await connect() }
                     }
                     .disabled(username.isEmpty || password.isEmpty || isConnecting)
+                    Button("Sign Out") {
+                        monitor.signOut()
+                        username = ""
+                        password = ""
+                        connectionStatus = ""
+                    }
+                    .disabled(isConnecting)
                     if !connectionStatus.isEmpty {
                         Spacer()
                         Text(connectionStatus)

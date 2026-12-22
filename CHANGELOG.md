@@ -5,6 +5,20 @@ All notable changes to DexBar will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.9] - 2026-12-22
+
+### Fixed (macOS, Linux, Windows)
+- You can now sign out from Settings, which removes your saved Dexcom password, username and reading history from this computer (on Linux this replaces Disconnect, which connected again at the next launch)
+
+### Fixed (macOS)
+- If the Keychain couldn't save a new account's details, DexBar no longer logs back in to the old account when the session expires
+
+### Fixed (Windows)
+- In-app updates no longer fail on slower connections, and you're now told if a download fails
+
+### Fixed (KDE Plasma)
+- Updating no longer fails with a checksum mismatch when a version has been released more than once
+
 ## [1.9.8] - 2026-12-21
 
 ### Fixed (macOS, Linux)

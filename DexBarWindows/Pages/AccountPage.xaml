@@ -110,6 +110,17 @@
                 </Button.Style>
             </Button>
 
+            <!-- Sign out button -->
+            <Button x:Name="BtnSignOut"
+                    Content="Sign Out"
+                    Width="120"
+                    Height="36"
+                    HorizontalAlignment="Left"
+                    Margin="0,0,0,16"
+                    FontSize="13"
+                    Cursor="Hand"
+                    Click="BtnSignOut_Click" />
+
             <!-- Status InfoBar -->
             <ui:InfoBar x:Name="StatusBar"
                         IsOpen="False"
