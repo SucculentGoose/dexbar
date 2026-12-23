@@ -35,6 +35,9 @@ final class GlucoseMonitorLinux {
 
     static let staleThreshold: TimeInterval = 20 * 60
 
+    /// True after Dexcom rejected the login: no more readings until the user reconnects.
+    var isPollingStopped: Bool { credentialsRejected }
+
     private var statsReadings: ArraySlice<GlucoseReading> {
         recentReadings.newest(within: statsTimeRange.interval)
     }
@@ -477,6 +480,8 @@ final class GlucoseMonitorLinux {
             scheduleTimer()
         } catch {
             state = .error(error.localizedDescription)
+            // Failed automatic polls back off too.
+            if !manual { consecutiveStalePolls += 1 }
             scheduleTimer(after: currentReading?.date)
         }
         guard generation == sessionGeneration else { return }
@@ -503,6 +508,7 @@ final class GlucoseMonitorLinux {
         guard generation == sessionGeneration else { return }
         guard let password = saved, !password.isEmpty else {
             state = .error("Session expired — reconnect in Settings")
+            consecutiveStalePolls += 1
             scheduleTimer(after: currentReading?.date)
             onUpdate?()
             return
@@ -510,6 +516,7 @@ final class GlucoseMonitorLinux {
 #else
         guard let password = defaults.string(forKey: "dexcomPasswordFallback"), !password.isEmpty else {
             state = .error("Session expired — reconnect in Settings")
+            consecutiveStalePolls += 1
             scheduleTimer(after: currentReading?.date)
             onUpdate?()
             return
@@ -543,6 +550,7 @@ final class GlucoseMonitorLinux {
                 continue
             } catch {
                 state = .error(error.localizedDescription)
+                consecutiveStalePolls += 1
                 scheduleTimer(after: currentReading?.date)
                 onUpdate?()
                 return

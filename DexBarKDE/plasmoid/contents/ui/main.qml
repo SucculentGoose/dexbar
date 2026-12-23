@@ -60,6 +60,8 @@ PlasmoidItem {
         useMmol: Plasmoid.configuration.useMmol
         lastRefreshMs: root.lastRefreshMs
         nextRefreshMs: root.nextRefreshMs
+        // preferredRepresentation is compact, so this is only seen while expanded
+        popupShown: root.expanded
         onLoginRequested: function(u, p, r) { root.login(u, p, r) }
         onRefreshRequested: root.fetchReadings(true)
         onDisconnectRequested: root.disconnect()

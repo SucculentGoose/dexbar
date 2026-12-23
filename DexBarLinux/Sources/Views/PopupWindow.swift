@@ -112,6 +112,7 @@ final class PopupWindow {
         gtkAddClass(win, "dexbar-popup")
 
         gtkConnectDeleteHide(win) { [weak self] in
+            self?.stopTick()
             if let w = self?.window { gtk_widget_set_visible(w, 0) }
         }
 
