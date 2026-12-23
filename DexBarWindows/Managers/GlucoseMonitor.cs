@@ -485,6 +485,7 @@ public class GlucoseMonitor : IDisposable
                 var username = _username;
                 if (username is null)
                 {
+                    CountFailedPoll(service, isManual);
                     PostToUi(() =>
                     {
                         if (_service != service) return;
@@ -501,6 +502,7 @@ public class GlucoseMonitor : IDisposable
 
                 if (password is null)
                 {
+                    CountFailedPoll(service, isManual);
                     PostToUi(() =>
                     {
                         if (_service != service) return;
@@ -544,6 +546,7 @@ public class GlucoseMonitor : IDisposable
                 }
                 catch (Exception retryEx)
                 {
+                    CountFailedPoll(service, isManual);
                     PostToUi(() =>
                     {
                         if (_service != service) return;
@@ -555,6 +558,7 @@ public class GlucoseMonitor : IDisposable
             }
             catch (Exception ex)
             {
+                CountFailedPoll(service, isManual);
                 PostToUi(() =>
                 {
                     if (_service != service) return;
@@ -622,6 +626,13 @@ public class GlucoseMonitor : IDisposable
                 PostToUi(EvaluateStaleAlert);
             _pollLock.Release();
         }
+    }
+
+    /// <summary>Failed automatic polls back off too, unless the session was replaced.</summary>
+    private void CountFailedPoll(DexcomService service, bool isManual)
+    {
+        if (!isManual && _service == service)
+            _consecutiveStalePolls++;
     }
 
     private int FetchCountSinceLastReading()

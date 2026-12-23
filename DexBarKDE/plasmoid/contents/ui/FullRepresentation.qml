@@ -21,6 +21,14 @@ PlasmaExtras.Representation {
     property string updateState: "idle"
     property string updateVersion: ""
     property string updateMessage: ""
+    property bool popupShown: false
+
+    // Catch up at once on opening; the tick timer is stopped while hidden
+    onPopupShownChanged: {
+        if (!popupShown) return
+        _tick++
+        chartNowMs = Date.now()
+    }
 
     signal loginRequested(string username, string password, string region)
     signal refreshRequested()
@@ -66,7 +74,7 @@ PlasmaExtras.Representation {
         id: tickTimer
         interval: 1000
         repeat: true
-        running: root.isConnected || root.reading !== null
+        running: root.popupShown && (root.isConnected || root.reading !== null)
         onTriggered: {
             root._tick++
             // Keep the chart window moving even when no new readings arrive

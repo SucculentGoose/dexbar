@@ -5,6 +5,24 @@ All notable changes to DexBar will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.10] - 2026-12-23
+
+### Fixed (macOS)
+- The menu bar now shows the ⚠ warning when a reading gets old, even if DexBar can't reach Dexcom or has stopped monitoring
+
+### Fixed (Linux)
+- The tray icon now turns grey with a ⚠ when Dexcom rejects your login, or when a reading gets old while no new ones arrive
+- Closing the popup with the window's close button now stops its background updates
+
+### Fixed (macOS, Linux, Windows)
+- DexBar now waits longer between retries (up to 5 minutes) while it can't get readings from Dexcom
+
+### Fixed (Windows)
+- Dragging an alert threshold slider no longer saves your settings on every movement
+
+### Fixed (KDE Plasma)
+- The popup no longer keeps updating every second after you close it
+
 ## [1.9.9] - 2026-12-22
 
 ### Fixed (macOS, Linux, Windows)

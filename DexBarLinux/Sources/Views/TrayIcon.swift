@@ -57,7 +57,7 @@ final class TrayIcon {
             let value = reading.displayValue(unit: monitor.unit)
             let arrow = reading.trend.arrow
             let delta = monitor.formattedDelta(unit: monitor.unit)
-            if monitor.isStale {
+            if monitor.isStale || monitor.isPollingStopped {
                 setIconReading("⚠ \(value)", arrow: "", delta: nil, color: "#AAAAAA")
             } else {
                 setIconReading(value, arrow: arrow, delta: delta, color: monitor.readingColor)

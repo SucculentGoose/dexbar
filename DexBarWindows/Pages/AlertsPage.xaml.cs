@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using DexBarWindows.Managers;
 
 namespace DexBarWindows.Pages;
@@ -11,13 +12,36 @@ public partial class AlertsPage : System.Windows.Controls.Page
 
     private const double MinGap = 5; // minimum mg/dL gap between adjacent thresholds
 
+    // Sliders change continuously while dragged, so save once they settle.
+    private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+
     public AlertsPage(GlucoseMonitor monitor)
     {
         _monitor = monitor;
+        _saveTimer.Tick += (_, _) => FlushSave();
         InitializeComponent();
+        Unloaded += (_, _) => FlushSave();
         LoadInitialValues();
         _loading = false;
     }
+
+    private void QueueSave()
+    {
+        // Subscribed only while a save is pending, so quitting doesn't lose it.
+        if (!_saveTimer.IsEnabled) System.Windows.Application.Current.Exit += OnAppExit;
+        _saveTimer.Stop();
+        _saveTimer.Start();
+    }
+
+    private void FlushSave()
+    {
+        if (!_saveTimer.IsEnabled) return;
+        _saveTimer.Stop();
+        System.Windows.Application.Current.Exit -= OnAppExit;
+        _monitor.Settings.Save();
+    }
+
+    private void OnAppExit(object sender, ExitEventArgs e) => FlushSave();
 
     private void LoadInitialValues()
     {
@@ -73,7 +97,7 @@ public partial class AlertsPage : System.Windows.Controls.Page
             return;
         }
         _monitor.Settings.AlertUrgentHighThresholdMgdL = (int)e.NewValue;
-        _monitor.Settings.Save();
+        QueueSave();
     }
 
     private void SldrHigh_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -90,7 +114,7 @@ public partial class AlertsPage : System.Windows.Controls.Page
             return;
         }
         _monitor.Settings.AlertHighThresholdMgdL = (int)e.NewValue;
-        _monitor.Settings.Save();
+        QueueSave();
     }
 
     private void SldrLow_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -107,7 +131,7 @@ public partial class AlertsPage : System.Windows.Controls.Page
             return;
         }
         _monitor.Settings.AlertLowThresholdMgdL = (int)e.NewValue;
-        _monitor.Settings.Save();
+        QueueSave();
     }
 
     private void SldrUrgentLow_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -122,7 +146,7 @@ public partial class AlertsPage : System.Windows.Controls.Page
             return;
         }
         _monitor.Settings.AlertUrgentLowThresholdMgdL = (int)e.NewValue;
-        _monitor.Settings.Save();
+        QueueSave();
     }
 
     // -------------------------------------------------------------------------

@@ -70,7 +70,12 @@ final class GlucoseMonitor {
     }
     static let staleThreshold: TimeInterval = 20 * 60
 
+    /// Advanced once a minute so views reading `isStale` are redrawn even when no poll changes anything.
+    private var staleClock = Date()
+    private var staleClockTimer: Timer?
+
     var isStale: Bool {
+        _ = staleClock // observed, so this is re-evaluated as time passes
         guard let reading = currentReading else { return false }
         return Date().timeIntervalSince(reading.date) > Self.staleThreshold
     }
@@ -203,6 +208,13 @@ final class GlucoseMonitor {
         loadSettings()
         loadPersistedReadings()
         guard autoConnect else { return }
+        // Separate from the poll timer: it keeps running after failures and stopPolling().
+        let clockTimer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in self.staleClock = Date() }
+        }
+        RunLoop.main.add(clockTimer, forMode: .common)
+        staleClockTimer = clockTimer
         Task { @MainActor in
             await autoConnectIfNeeded()
         }
@@ -441,6 +453,8 @@ final class GlucoseMonitor {
             scheduleTimer()
         } catch {
             state = .error(error.localizedDescription)
+            // Failed automatic polls back off too.
+            if !manual { consecutiveStalePolls += 1 }
             scheduleTimer(after: currentReading?.date)
         }
         guard generation == sessionGeneration else { return }
@@ -499,6 +513,7 @@ final class GlucoseMonitor {
                 continue
             } catch {
                 state = .error(error.localizedDescription)
+                consecutiveStalePolls += 1
                 scheduleTimer(after: currentReading?.date)
                 return
             }
