@@ -31,7 +31,7 @@ public class DexcomException : Exception
 
 public class DexcomService
 {
-    private static readonly HttpClient _http = new();
+    private static readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(30) };
     private static readonly JsonSerializerOptions _jsonOptions = new() { PropertyNameCaseInsensitive = true };
     private static readonly Regex _wtRegex = new(@"\d+", RegexOptions.Compiled);
     private const string AppId = "d8665ade-9673-4e27-9ff6-92db4ce13d13";
@@ -40,6 +40,13 @@ public class DexcomService
     // Note: _sessionId is not thread-safe. The monitor ensures only one poll runs at a time.
     private string? _sessionId;
     private readonly DexcomRegion _region;
+    private readonly CancellationTokenSource _cancellation = new();
+
+    /// <summary>Cancelled once this service has been replaced or stopped.</summary>
+    public CancellationToken CancellationToken => _cancellation.Token;
+
+    /// <summary>Aborts requests in flight. The service can't be used afterwards.</summary>
+    public void Cancel() => _cancellation.Cancel();
 
     private static readonly Dictionary<string, GlucoseTrend> TrendNameMap =
         new(StringComparer.OrdinalIgnoreCase)
@@ -80,7 +87,8 @@ public class DexcomService
         {
             var authResponse = await PostJsonAsync(
                 $"{baseUrl}/General/AuthenticatePublisherAccount",
-                authBody);
+                authBody,
+                CancellationToken);
 
             accountId = ParseIdReply(authResponse);
             if (string.IsNullOrEmpty(accountId) || accountId == EmptyGuid)
@@ -108,7 +116,8 @@ public class DexcomService
         {
             var loginResponse = await PostJsonAsync(
                 $"{baseUrl}/General/LoginPublisherAccountById",
-                loginBody);
+                loginBody,
+                CancellationToken);
 
             var sessionId = ParseIdReply(loginResponse);
             if (string.IsNullOrEmpty(sessionId) || sessionId == EmptyGuid)
@@ -142,7 +151,7 @@ public class DexcomService
         HttpResponseMessage response;
         try
         {
-            response = await _http.GetAsync(url);
+            response = await _http.GetAsync(url, CancellationToken);
         }
         catch (Exception ex)
         {
@@ -186,14 +195,14 @@ public class DexcomService
     // Private helpers
     // -------------------------------------------------------------------------
 
-    private static async Task<string> PostJsonAsync(string url, string jsonBody)
+    private static async Task<string> PostJsonAsync(string url, string jsonBody, CancellationToken token)
     {
         using var content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
 
         HttpResponseMessage response;
         try
         {
-            response = await _http.PostAsync(url, content);
+            response = await _http.PostAsync(url, content, token);
         }
         catch (Exception ex)
         {

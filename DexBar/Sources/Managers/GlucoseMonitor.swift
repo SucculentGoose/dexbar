@@ -149,10 +149,13 @@ final class GlucoseMonitor {
             .appendingPathComponent("DexBar/readings.json")
     }()
 
+    /// Serial, so writes land in the order requested and an older save can't undo a sign-out.
+    private static let saveQueue = DispatchQueue(label: "com.dexbar.save-readings", qos: .utility)
+
     private func saveReadings() {
         guard let url = readingsURL else { return }
         let readings = recentReadings
-        Task.detached(priority: .utility) {
+        Self.saveQueue.async {
             let dir = url.deletingLastPathComponent()
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let data = try? JSONEncoder().encode(readings)
@@ -285,7 +288,7 @@ final class GlucoseMonitor {
             return
         } catch {
             state = .error(error.localizedDescription)
-            scheduleTimer()
+            scheduleTimer(retrySoon: Self.retriesSoon(error))
             return
         }
         // Disconnected or reconnected while logging in.
@@ -368,9 +371,19 @@ final class GlucoseMonitor {
         }
     }
 
+    /// Rate limits and rejected sessions wait the full interval; other failures can retry sooner.
+    private static func retriesSoon(_ error: Error) -> Bool {
+        switch error {
+        case DexcomError.sessionExpired: return false
+        case DexcomError.serverError(let code) where code == 429: return false
+        default: return true
+        }
+    }
+
     /// Schedule the next auto-refresh at `lastReadingDate + refreshInterval`.
-    /// If that time is already past (or no reading yet), waits at least 30 s to avoid hammering the API.
-    private func scheduleTimer(after lastReadingDate: Date? = nil) {
+    /// If that time is already past, waits at least 30 s to avoid hammering the API.
+    /// With no reading yet, waits a full interval, or the short backoff if `retrySoon`.
+    private func scheduleTimer(after lastReadingDate: Date? = nil, retrySoon: Bool = false) {
         timer?.invalidate()
         let floor = min(30 * pow(2, Double(consecutiveStalePolls)), 300)
         let fireDate: Date
@@ -378,7 +391,7 @@ final class GlucoseMonitor {
             let candidate = last.addingTimeInterval(refreshInterval)
             fireDate = max(candidate, Date().addingTimeInterval(floor))
         } else {
-            fireDate = Date().addingTimeInterval(refreshInterval)
+            fireDate = Date().addingTimeInterval(retrySoon ? floor : refreshInterval)
         }
         nextRefreshDate = fireDate
         timer = Timer(fire: fireDate, interval: 0, repeats: false) { [weak self] _ in
@@ -455,7 +468,7 @@ final class GlucoseMonitor {
             state = .error(error.localizedDescription)
             // Failed automatic polls back off too.
             if !manual { consecutiveStalePolls += 1 }
-            scheduleTimer(after: currentReading?.date)
+            scheduleTimer(after: currentReading?.date, retrySoon: true)
         }
         guard generation == sessionGeneration else { return }
         // Checked whether or not the fetch worked: an outage is when this matters most.
@@ -514,7 +527,7 @@ final class GlucoseMonitor {
             } catch {
                 state = .error(error.localizedDescription)
                 consecutiveStalePolls += 1
-                scheduleTimer(after: currentReading?.date)
+                scheduleTimer(after: currentReading?.date, retrySoon: Self.retriesSoon(error))
                 return
             }
         }

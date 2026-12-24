@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using DexBarWindows.Models;
 using DexBarWindows.Services;
+using Microsoft.Win32;
 
 namespace DexBarWindows.Managers;
 
@@ -234,6 +235,22 @@ public class GlucoseMonitor : IDisposable
 
         Settings = AppSettings.Load();
         LoadReadingsFromDisk();
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+    }
+
+    /// <summary>
+    /// The poll timer doesn't count time asleep, so after a resume poll shortly
+    /// (leaving a moment for the network) instead of waiting out what was left.
+    /// </summary>
+    private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode != PowerModes.Resume) return;
+
+        PostToUi(() =>
+        {
+            if (_service is not null)
+                ScheduleTimer(TimeSpan.FromSeconds(3));
+        });
     }
 
     // -------------------------------------------------------------------------
@@ -256,7 +273,10 @@ public class GlucoseMonitor : IDisposable
         _committedAttempt = attempt;
 
         await DisposeTimerAsync();
+        var previous = _service;
         _service = service;
+        // Cancelled after the swap, so the old poll sees that it's obsolete.
+        previous?.Cancel();
         _username = username;
         _consecutiveStalePolls = 0;
 
@@ -291,14 +311,18 @@ public class GlucoseMonitor : IDisposable
         _committedAttempt = ++_startAttempts;
         await DisposeTimerAsync();
 
-        _service?.ClearSession();
+        var previous = _service;
+        previous?.ClearSession();
         _service = null;
+        // Ends a hung request, so it doesn't keep holding the poll lock.
+        previous?.Cancel();
         _username = null;
         _consecutiveStalePolls = 0;
 
         PostToUi(() =>
         {
             State = new MonitorState.Idle();
+            NextRefreshDate = null;
             NotifyUpdate();
         });
     }
@@ -654,7 +678,7 @@ public class GlucoseMonitor : IDisposable
         for (int attempt = 0; attempt < MaxAuthRetries; attempt++)
         {
             if (attempt > 0)
-                await Task.Delay(RetryDelaysMs[attempt - 1]);
+                await Task.Delay(RetryDelaysMs[attempt - 1], service.CancellationToken);
 
             try
             {
@@ -904,6 +928,7 @@ public class GlucoseMonitor : IDisposable
         if (_disposed) return;
         _disposed = true;
 
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         _timer?.Dispose();
         _timer = null;
         // _pollLock is deliberately not disposed: a poll still in flight will release it.
