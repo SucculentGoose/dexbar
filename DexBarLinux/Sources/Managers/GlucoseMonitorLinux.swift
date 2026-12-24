@@ -191,6 +191,9 @@ final class GlucoseMonitorLinux {
     /// Password the keyring failed to save, kept in memory so this session can re-authenticate.
     var unsavedPassword: String?
 
+    /// True when Sign Out couldn't remove the saved password from the keyring.
+    var passwordNotRemoved = false
+
     // MARK: - Private
 
     private let defaults = UserDefaults.standard
@@ -249,7 +252,12 @@ final class GlucoseMonitorLinux {
         } catch let error where onAuthenticated != nil {
             // Keep the working session (and its saved password) running.
             state = .error(error.localizedDescription)
-            if service != nil { scheduleTimer(after: currentReading?.date) }
+            if service != nil {
+                scheduleTimer(after: currentReading?.date)
+            } else if !credentialsRejected, !(defaults.string(forKey: "dexcomUsername") ?? "").isEmpty {
+                // This attempt may have cancelled the startup connection with the saved login.
+                scheduleAutoConnectRetry()
+            }
             onUpdate?()
             return
         } catch DexcomError.invalidCredentials {
@@ -261,7 +269,7 @@ final class GlucoseMonitorLinux {
         } catch {
             // Often the network isn't up yet at login — keep retrying.
             state = .error(error.localizedDescription)
-            scheduleTimer()
+            scheduleTimer(retrySoon: Self.retriesSoon(error))
             onUpdate?()
             return
         }
@@ -301,7 +309,12 @@ final class GlucoseMonitorLinux {
         credentialsRejected = false
         unsavedPassword = nil
 #if canImport(CLibSecret)
-        SecretServiceStorage.delete(key: "password")
+        passwordNotRemoved = false
+        SecretServiceStorage.delete(key: "password") { [weak self] removed in
+            guard let self, !removed else { return }
+            self.passwordNotRemoved = true
+            self.onUpdate?()
+        }
 #else
         defaults.removeObject(forKey: "dexcomPasswordFallback")
 #endif
@@ -392,15 +405,25 @@ final class GlucoseMonitorLinux {
         RunLoop.main.add(timer!, forMode: .default)
     }
 
-    private func scheduleTimer(after lastReadingDate: Date? = nil) {
+    /// Rate limits and rejected sessions wait the full interval; other failures can retry sooner.
+    private static func retriesSoon(_ error: Error) -> Bool {
+        switch error {
+        case DexcomError.sessionExpired: return false
+        case DexcomError.serverError(let code) where code == 429: return false
+        default: return true
+        }
+    }
+
+    /// With no reading yet, waits a full interval, or the short backoff if `retrySoon`.
+    private func scheduleTimer(after lastReadingDate: Date? = nil, retrySoon: Bool = false) {
         timer?.invalidate()
+        let floor = min(30 * pow(2, Double(consecutiveStalePolls)), 300)
         let fireDate: Date
         if let last = lastReadingDate {
             let candidate = last.addingTimeInterval(refreshInterval)
-            let floor = min(30 * pow(2, Double(consecutiveStalePolls)), 300)
             fireDate = max(candidate, Date().addingTimeInterval(floor))
         } else {
-            fireDate = Date().addingTimeInterval(refreshInterval)
+            fireDate = Date().addingTimeInterval(retrySoon ? floor : refreshInterval)
         }
         nextRefreshDate = fireDate
         timer = Timer(fire: fireDate, interval: 0, repeats: false) { [weak self] _ in
@@ -482,7 +505,7 @@ final class GlucoseMonitorLinux {
             state = .error(error.localizedDescription)
             // Failed automatic polls back off too.
             if !manual { consecutiveStalePolls += 1 }
-            scheduleTimer(after: currentReading?.date)
+            scheduleTimer(after: currentReading?.date, retrySoon: true)
         }
         guard generation == sessionGeneration else { return }
         // Checked whether or not the fetch worked: an outage is when this matters most.
@@ -551,7 +574,7 @@ final class GlucoseMonitorLinux {
             } catch {
                 state = .error(error.localizedDescription)
                 consecutiveStalePolls += 1
-                scheduleTimer(after: currentReading?.date)
+                scheduleTimer(after: currentReading?.date, retrySoon: Self.retriesSoon(error))
                 onUpdate?()
                 return
             }
@@ -609,10 +632,13 @@ final class GlucoseMonitorLinux {
 #endif
     }
 
+    /// Serial, so writes land in the order requested and an older save can't undo a sign-out.
+    private static let saveQueue = DispatchQueue(label: "com.dexbar.save-readings", qos: .utility)
+
     private func saveReadings() {
         guard let url = Self.readingsURL else { return }
         let readings = recentReadings
-        Task.detached(priority: .utility) {
+        Self.saveQueue.async {
             let data = try? JSONEncoder().encode(readings)
             try? data?.write(to: url, options: .atomic)
         }

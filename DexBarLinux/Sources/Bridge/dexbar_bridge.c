@@ -97,15 +97,21 @@ char *dexbar_secret_load(const char *schema_name, const char *key) {
     return result;  // caller must call secret_password_free()
 }
 
-void dexbar_secret_delete(const char *schema_name, const char *key) {
+gboolean dexbar_secret_delete(const char *schema_name, const char *key) {
     GError *err = NULL;
+    Watchdog watchdog;
+    watchdog_start(&watchdog);
     secret_password_clear_sync(
         &dexbar_schema,
-        NULL,
+        watchdog.cancellable,
         &err,
         "application", schema_name,
         "key",         key,
         NULL
     );
+    watchdog_stop(&watchdog);
+    // The call also returns FALSE when nothing was stored, so only an error is a failure.
+    gboolean ok = err == NULL;
     if (err) g_error_free(err);
+    return ok;
 }

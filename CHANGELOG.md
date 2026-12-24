@@ -5,6 +5,21 @@ All notable changes to DexBar will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.11] - 2026-12-24
+
+### Fixed (macOS, Linux)
+- If the network isn't ready when DexBar starts, it now tries again after 30 seconds instead of waiting a full refresh interval
+- Signing out just as new readings arrive can no longer leave your reading history on this computer
+
+### Fixed (Linux)
+- A failed Connect while the keyring is still unlocking no longer stops DexBar from connecting with your saved login
+- Sign Out now tells you in Settings if your saved password couldn't be removed from the keyring, and can no longer remove a password you save afterwards
+
+### Fixed (Windows)
+- DexBar now checks for a new reading a few seconds after your PC wakes from sleep
+- Signing out or switching accounts no longer waits on a stalled connection
+- The popup no longer counts down to a refresh after you sign out
+
 ## [1.9.10] - 2026-12-23
 
 ### Fixed (macOS)

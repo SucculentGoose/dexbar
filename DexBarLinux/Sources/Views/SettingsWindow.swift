@@ -55,6 +55,9 @@ final class SettingsWindow {
         if monitor.unsavedPassword != nil {
             status += "\nPassword couldn't be saved to the keyring"
         }
+        if monitor.passwordNotRemoved {
+            status += "\nPassword couldn't be removed from the keyring"
+        }
         gtk_label_set_text(asLabel(connectionStatusLabel), status)
     }
 
@@ -356,6 +359,8 @@ final class SettingsWindow {
                 if await SecretServiceStorage.save(key: "password", value: typedPassword),
                    monitor.unsavedPassword == typedPassword {
                     monitor.unsavedPassword = nil
+                    // The new password replaced any that Sign Out couldn't remove.
+                    monitor.passwordNotRemoved = false
                 }
                 // Signed out while the keyring was still saving.
                 if UserDefaults.standard.string(forKey: "dexcomUsername") == nil {
