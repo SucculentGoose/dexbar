@@ -32,6 +32,7 @@ PlasmoidItem {
     property string _memUser: ""             // popup credentials, memory only (never saved)
     property string _memPass: ""
     property string _memRegion: "US"
+    property string _historyAccount: ""      // account the readings in memory belong to
 
     // ── Update state ───────────────────────────────────────────────────────
     // "idle" | "available" | "installing" | "installed" | "failed"
@@ -84,6 +85,21 @@ PlasmoidItem {
             } else {
                 root.fetchReadings()
             }
+        }
+    }
+
+    // pollTimer doesn't count time asleep, so catch up on an overdue poll after a resume.
+    Timer {
+        interval: 30000
+        repeat: true
+        running: true
+        onTriggered: {
+            if (!pollTimer.running || root.isLoading || root._loginInFlight) return
+            if (Date.now() - root.nextRefreshMs <= 30000) return
+            // Leave a moment for the network to reconnect
+            pollTimer.interval = 3000
+            pollTimer.restart()
+            root.nextRefreshMs = Date.now() + 3000
         }
     }
 
@@ -236,6 +252,18 @@ PlasmoidItem {
                         root._sessionId = sid
                         root.isConnected = true
                         root.isLoading = false
+                        // A different account must not inherit the previous account's readings
+                        const account = username.toLowerCase() + "|" + baseUrl
+                        if (root._historyAccount !== "" && root._historyAccount !== account) {
+                            root.currentReading = null
+                            root.readingHistory = []
+                            root.glucoseDelta = ""
+                            root.lastRefreshMs = 0
+                            root._stalePolls = 0
+                            root._lastAlertMs = ({})
+                            root._initialFetchDone = false
+                        }
+                        root._historyAccount = account
                         root.fetchReadings()
                     },
                     onError
@@ -265,7 +293,8 @@ PlasmoidItem {
                 root.currentReading = root.readingHistory[0]
                 // Manual refreshes don't count toward the stale-poll backoff.
                 if (root.currentReading.timestampMs !== previousMs) root._stalePolls = 0
-                else if (!manual) root._stalePolls++
+                // Finding nothing new before the next reading is due is expected.
+                else if (!manual && Date.now() - previousMs >= Dexcom.READING_INTERVAL_MS + 15000) root._stalePolls++
                 root.glucoseDelta = root._computeDelta(root.readingHistory)
                 root.errorMessage = ""
                 root.isLoading = false
@@ -412,8 +441,12 @@ PlasmoidItem {
         const intervalMs = (Plasmoid.configuration.pollInterval || 300) * 1000
         // Next reading expected in (interval - elapsed) + 15s grace. Once that has passed,
         // back off from 30s, doubling up to 5 min while no new reading arrives.
-        const floorMs = Math.min(30000 * Math.pow(2, root._stalePolls), 300000)
-        const nextMs = Math.max(floorMs, intervalMs + 15000 - msSinceReading)
+        const floorMs = Math.max(60000, Math.min(30000 * Math.pow(2, root._stalePolls), 300000))
+        let nextMs = Math.max(floorMs, intervalMs + 15000 - msSinceReading)
+        // Intervals up to 5 min never skip past the time the next reading is due
+        const dueInMs = Dexcom.READING_INTERVAL_MS + 15000 - msSinceReading
+        if (intervalMs <= Dexcom.READING_INTERVAL_MS && dueInMs > 0)
+            nextMs = Math.min(nextMs, Math.max(30000, dueInMs))
         pollTimer.interval = nextMs
         pollTimer.restart()
         root.nextRefreshMs = nowMs + nextMs

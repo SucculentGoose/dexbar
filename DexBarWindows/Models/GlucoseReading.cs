@@ -15,8 +15,14 @@ public class GlucoseReading
 
     public double MmolL => Value / 18.0;
 
-    public string DisplayValue(GlucoseUnit unit) =>
-        unit == GlucoseUnit.MmolL ? MmolL.ToString("F1") : Value.ToString();
+    /// <summary>Outside the sensor's 40–400 mg/dL range Dexcom sends a placeholder, not a measurement.</summary>
+    public bool IsOutOfRange => Value < 40 || Value > 400;
+
+    public string DisplayValue(GlucoseUnit unit)
+    {
+        if (IsOutOfRange) return Value < 40 ? "LOW" : "HIGH";
+        return unit == GlucoseUnit.MmolL ? MmolL.ToString("F1") : Value.ToString();
+    }
 
     public string MenuBarLabel(GlucoseUnit unit) =>
         $"{DisplayValue(unit)}{Trend.Arrow()}";

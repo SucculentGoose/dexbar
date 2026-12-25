@@ -331,6 +331,18 @@ final class GlucoseMonitorLinux {
         await refresh(initialLoad: false, manual: true)
     }
 
+    /// The poll timer doesn't count time asleep. Called once a minute, this
+    /// catches up on a poll that is overdue after a resume.
+    func refreshIfOverdue() async {
+        guard service != nil, let expected = nextRefreshDate,
+              Date().timeIntervalSince(expected) > 30 else { return }
+        // Give the network a few seconds to reconnect.
+        try? await Task.sleep(nanoseconds: 3_000_000_000)
+        // The poll timer may have fired while we were waiting.
+        guard nextRefreshDate == expected else { return }
+        await refresh()
+    }
+
     func updateRefreshInterval(_ interval: TimeInterval) {
         refreshInterval = interval
         // Without a service the timer is the startup retry, which must not be replaced.
@@ -421,7 +433,13 @@ final class GlucoseMonitorLinux {
         let fireDate: Date
         if let last = lastReadingDate {
             let candidate = last.addingTimeInterval(refreshInterval)
-            fireDate = max(candidate, Date().addingTimeInterval(floor))
+            var next = max(candidate, Date().addingTimeInterval(max(floor, 60)))
+            // Intervals up to 5 min never skip past the time the next reading is due.
+            let due = ReadingHistory.nextReadingDue(after: last)
+            if refreshInterval <= ReadingHistory.readingInterval, due > Date() {
+                next = min(next, max(due, Date().addingTimeInterval(30)))
+            }
+            fireDate = next
         } else {
             fireDate = Date().addingTimeInterval(retrySoon ? floor : refreshInterval)
         }
@@ -470,7 +488,8 @@ final class GlucoseMonitorLinux {
             // rather than counting toward the stale-poll backoff.
             if !isStale {
                 consecutiveStalePolls = 0
-            } else if !manual {
+            } else if !manual, Date() >= ReadingHistory.nextReadingDue(after: reading.date) {
+                // Finding nothing new before the next reading is due is expected.
                 consecutiveStalePolls += 1
             }
             currentReading = reading
