@@ -381,7 +381,8 @@ final class GlucoseMonitor {
     }
 
     /// Schedule the next auto-refresh at `lastReadingDate + refreshInterval`.
-    /// If that time is already past, waits at least 30 s to avoid hammering the API.
+    /// If that time is already past, waits at least 60 s to avoid hammering the API.
+    /// Intervals up to 5 min never skip past the time the next reading is due.
     /// With no reading yet, waits a full interval, or the short backoff if `retrySoon`.
     private func scheduleTimer(after lastReadingDate: Date? = nil, retrySoon: Bool = false) {
         timer?.invalidate()
@@ -389,7 +390,12 @@ final class GlucoseMonitor {
         let fireDate: Date
         if let last = lastReadingDate {
             let candidate = last.addingTimeInterval(refreshInterval)
-            fireDate = max(candidate, Date().addingTimeInterval(floor))
+            var next = max(candidate, Date().addingTimeInterval(max(floor, 60)))
+            let due = ReadingHistory.nextReadingDue(after: last)
+            if refreshInterval <= ReadingHistory.readingInterval, due > Date() {
+                next = min(next, max(due, Date().addingTimeInterval(30)))
+            }
+            fireDate = next
         } else {
             fireDate = Date().addingTimeInterval(retrySoon ? floor : refreshInterval)
         }
@@ -431,7 +437,8 @@ final class GlucoseMonitor {
             // rather than counting toward the stale-poll backoff.
             if !isStale {
                 consecutiveStalePolls = 0
-            } else if !manual {
+            } else if !manual, Date() >= ReadingHistory.nextReadingDue(after: reading.date) {
+                // Finding nothing new before the next reading is due is expected.
                 consecutiveStalePolls += 1
             }
             currentReading = reading

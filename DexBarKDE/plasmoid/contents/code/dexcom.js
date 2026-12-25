@@ -67,8 +67,14 @@ function parseWt(wt) {
     return parseInt(match[1], 10)
 }
 
-// Returns "94" (mg/dL) or "5.2" (mmol/L)
+// Outside the sensor's 40–400 mg/dL range Dexcom sends a placeholder, not a measurement
+function isOutOfRange(mgdl) {
+    return mgdl < 40 || mgdl > 400
+}
+
+// Returns "94" (mg/dL), "5.2" (mmol/L), "LOW" or "HIGH"
 function displayValue(mgdl, useMmol) {
+    if (isOutOfRange(mgdl)) return mgdl < 40 ? "LOW" : "HIGH"
     if (useMmol) return (mgdl / 18.0).toFixed(1)
     return String(mgdl)
 }
@@ -87,7 +93,9 @@ function isStale(timestampMs) {
 }
 
 // newer.value - older.value, or null when the readings are too far apart to compare
+// or either is LOW or HIGH
 function readingDelta(older, newer) {
+    if (isOutOfRange(older.value) || isOutOfRange(newer.value)) return null
     if (newer.timestampMs - older.timestampMs > MAX_DELTA_GAP_MS) return null
     return newer.value - older.value
 }

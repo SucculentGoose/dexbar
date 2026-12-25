@@ -199,16 +199,20 @@ public class TrayManager : IDisposable
                     ? $"  ({sign}{delta / 18.0:F1})"
                     : $"  ({sign}{delta})";
             }
-            _notifyIcon.Text = tooltip.Length > 63 ? tooltip[..63] : tooltip;
+            SetTooltip(tooltip);
         }
         else
         {
             UpdateIcon("--", Color.Gray);
-            _notifyIcon.Text = $"DexBar – {_monitor.State.StatusText}";
+            SetTooltip($"DexBar – {_monitor.State.StatusText}");
         }
 
         // Popup refreshes itself via its own _monitor.OnUpdate subscription
     }
+
+    // NotifyIcon.Text throws when the text is too long.
+    private void SetTooltip(string text) =>
+        _notifyIcon.Text = text.Length > 63 ? text[..63] : text;
 
     private void HandleAlert(string title, string message)
     {

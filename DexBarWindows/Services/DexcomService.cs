@@ -207,7 +207,7 @@ public class DexcomService
         catch (Exception ex)
         {
             throw new DexcomException(DexcomErrorType.NetworkError,
-                $"HTTP request to {url} failed.", ex);
+                "Can't reach Dexcom.", ex);
         }
 
         if (response.StatusCode == HttpStatusCode.InternalServerError)

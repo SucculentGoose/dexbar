@@ -74,10 +74,14 @@ public struct GlucoseReading: Identifiable, Codable, Sendable {
 
     public var mmolL: Double { Double(value) / 18.0 }
 
+    /// Outside the sensor's 40–400 mg/dL range Dexcom sends a placeholder, not a measurement.
+    public var isOutOfRange: Bool { value < 40 || value > 400 }
+
     public func displayValue(unit: GlucoseUnit) -> String {
+        if isOutOfRange { return value < 40 ? "LOW" : "HIGH" }
         switch unit {
-        case .mgdL: "\(value)"
-        case .mmolL: String(format: "%.1f", mmolL)
+        case .mgdL: return "\(value)"
+        case .mmolL: return String(format: "%.1f", mmolL)
         }
     }
 

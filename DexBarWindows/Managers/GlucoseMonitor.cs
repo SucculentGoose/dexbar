@@ -24,6 +24,8 @@ public class GlucoseMonitor : IDisposable
     private const int MaxAuthRetries = 3;
     private static readonly TimeSpan StaleThreshold = TimeSpan.FromMinutes(20);
     private static readonly TimeSpan ReadingInterval = TimeSpan.FromMinutes(5);
+    // Time allowed for a reading to be uploaded before it counts as overdue.
+    private static readonly TimeSpan UploadGrace = TimeSpan.FromSeconds(30);
     // Readings further apart than this are not compared for a delta
     // (allows one missed reading plus jitter).
     private static readonly TimeSpan MaxDeltaGap = TimeSpan.FromMinutes(11);
@@ -114,9 +116,11 @@ public class GlucoseMonitor : IDisposable
     public int? GlucoseDelta =>
         RecentReadings.Count >= 2 ? Delta(RecentReadings[1], RecentReadings[0]) : null;
 
-    /// <summary>newer.Value - older.Value, or null when the readings are too far apart.</summary>
+    /// <summary>newer.Value - older.Value, or null when the readings are too far apart or either is LOW or HIGH.</summary>
     public static int? Delta(GlucoseReading older, GlucoseReading newer) =>
-        newer.Date - older.Date <= MaxDeltaGap ? newer.Value - older.Value : null;
+        !older.IsOutOfRange && !newer.IsOutOfRange && newer.Date - older.Date <= MaxDeltaGap
+            ? newer.Value - older.Value
+            : null;
 
     /// <summary>
     /// Formatted delta string such as "+3" or "-0.2", respecting the configured unit.
@@ -430,9 +434,18 @@ public class GlucoseMonitor : IDisposable
         var nextExpected = lastReading + Settings.RefreshInterval;
         var dueTime = nextExpected - DateTime.UtcNow;
 
-        var floor = TimeSpan.FromSeconds(Math.Min(30 * Math.Pow(2, _consecutiveStalePolls), 300));
+        var floor = TimeSpan.FromSeconds(Math.Clamp(30 * Math.Pow(2, _consecutiveStalePolls), 60, 300));
         if (dueTime < floor)
             dueTime = floor;
+
+        // Intervals up to 5 min never skip past the time the next reading is due.
+        var untilDue = lastReading + ReadingInterval + UploadGrace - DateTime.UtcNow;
+        if (Settings.RefreshInterval <= ReadingInterval && untilDue > TimeSpan.Zero)
+        {
+            var latestPoll = TimeSpan.FromSeconds(Math.Max(untilDue.TotalSeconds, 30));
+            if (dueTime > latestPoll)
+                dueTime = latestPoll;
+        }
 
         ScheduleTimer(dueTime);
     }
@@ -620,7 +633,8 @@ public class GlucoseMonitor : IDisposable
             // Manual refreshes don't count toward the stale-poll backoff.
             if (!isStale)
                 _consecutiveStalePolls = 0;
-            else if (!isManual)
+            // Finding nothing new before the next reading is due is expected.
+            else if (!isManual && DateTime.UtcNow >= latest!.Date + ReadingInterval + UploadGrace)
                 _consecutiveStalePolls++;
 
             _latestReadingDate = latest?.Date;
