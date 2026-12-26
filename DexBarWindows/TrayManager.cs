@@ -71,27 +71,38 @@ public class TrayManager : IDisposable
             ContextMenuStrip = contextMenu,
             Visible          = true
         };
-        _notifyIcon.MouseClick += NotifyIcon_MouseClick;
-        _notifyIcon.BalloonTipClicked += NotifyIcon_BalloonTipClicked;
-
-        // Auto-update checker
-        _updateChecker = new UpdateChecker();
-        _updateChecker.UpdateAvailable += OnUpdateAvailable;
-        _updateChecker.Start();
-
-        AppSettings.SaveFailed = message => HandleAlert("Settings not saved", message);
-        if (_monitor.Settings.WasReset)
+        try
         {
-            HandleAlert("Settings were reset",
-                "The settings file couldn't be read. Check your username and alert thresholds.");
+            _notifyIcon.MouseClick += NotifyIcon_MouseClick;
+            _notifyIcon.BalloonTipClicked += NotifyIcon_BalloonTipClicked;
+
+            // Auto-update checker
+            _updateChecker = new UpdateChecker();
+            _updateChecker.UpdateAvailable += OnUpdateAvailable;
+            _updateChecker.Start();
+
+            AppSettings.SaveFailed = message => HandleAlert("Settings not saved", message);
+            if (_monitor.Settings.WasReset)
+            {
+                HandleAlert("Settings were reset",
+                    "The settings file couldn't be read. Check your username and alert thresholds.");
+            }
+
+            // Redraw once a minute so an old reading turns grey even when no poll happens.
+            _staleTimer = new System.Windows.Forms.Timer { Interval = 60_000 };
+            _staleTimer.Tick += (_, _) => HandleUpdate();
+            _staleTimer.Start();
+
+            AutoStart();
         }
-
-        // Redraw once a minute so an old reading turns grey even when no poll happens.
-        _staleTimer = new System.Windows.Forms.Timer { Interval = 60_000 };
-        _staleTimer.Tick += (_, _) => HandleUpdate();
-        _staleTimer.Start();
-
-        AutoStart();
+        catch
+        {
+            // Dispose is never called on a half-built instance, so remove the icon here.
+            _notifyIcon.Visible = false;
+            _notifyIcon.Dispose();
+            _monitor.Dispose();
+            throw;
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -105,7 +116,13 @@ public class TrayManager : IDisposable
         {
             string? password = null;
             try { password = CredentialStorage.LoadPassword(); }
-            catch { /* no credential stored */ }
+            catch (Exception ex)
+            {
+                // Not a first run: the credential may well be there, so try again.
+                System.Diagnostics.Trace.WriteLine($"Failed to read the saved password: {ex}");
+                _ = LoadPasswordWithRetryAsync(settings.DexcomUsername, settings.Region);
+                return;
+            }
 
             if (password is not null)
             {
@@ -119,6 +136,41 @@ public class TrayManager : IDisposable
     }
 
     private static readonly int[] AutoStartRetryDelaysMs = { 30_000, 60_000, 120_000, 300_000 };
+
+    private async Task LoadPasswordWithRetryAsync(string username, DexcomRegion region)
+    {
+        try
+        {
+            // If this changes, the user has connected or signed out from Settings.
+            var startsBefore = _monitor.SuccessfulStarts;
+            for (var attempt = 0; ; attempt++)
+            {
+                var delay = AutoStartRetryDelaysMs[Math.Min(attempt, AutoStartRetryDelaysMs.Length - 1)];
+                _monitor.ReportConnectFailure($"Couldn't read the saved password — retrying in {delay / 1000}s");
+                await Task.Delay(delay);
+                if (_monitor.SuccessfulStarts != startsBefore) return;
+
+                string? password;
+                try { password = CredentialStorage.LoadPassword(); }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Trace.WriteLine($"Failed to read the saved password: {ex}");
+                    continue;
+                }
+
+                if (password is null)
+                    OpenSettings();
+                else
+                    await AutoStartWithRetryAsync(username, password, region);
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            // Never let this fire-and-forget loop surface as an unobserved task exception.
+            System.Diagnostics.Trace.WriteLine($"Startup retry failed: {ex}");
+        }
+    }
 
     private async Task AutoStartWithRetryAsync(string username, string password, DexcomRegion region)
     {

@@ -13,7 +13,7 @@ public static class Program
     private static void ShowError(string msg)
     {
         var log = Path.Combine(AppContext.BaseDirectory, "dexbar-crash.log");
-        try { File.WriteAllText(log, $"{DateTime.Now}\n{msg}\n"); } catch { }
+        try { File.AppendAllText(log, $"{DateTime.Now}\n{msg}\n"); } catch { }
         MessageBoxW(IntPtr.Zero, msg, "DexBar – Fatal Error", 0x10);
     }
 

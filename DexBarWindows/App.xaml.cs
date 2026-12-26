@@ -32,6 +32,8 @@ public partial class App : Application
             ex.SetObserved();
         };
 
+        StartTraceLog();
+
         try
         {
             base.OnStartup(e);
@@ -52,7 +54,27 @@ public partial class App : Application
         catch (Exception ex)
         {
             ShowFatalError(ex);
+            // Otherwise the process stays running with no tray icon.
+            Shutdown(1);
         }
+    }
+
+    /// <summary>Sends Trace messages to %APPDATA%\DexBar\dexbar.log.</summary>
+    private static void StartTraceLog()
+    {
+        try
+        {
+            var dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DexBar");
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, "dexbar.log");
+            // Past about 1 MB it is rotated at startup, keeping one previous file.
+            if (File.Exists(path) && new FileInfo(path).Length > 1_000_000)
+                File.Move(path, path + ".old", overwrite: true);
+            System.Diagnostics.Trace.Listeners.Add(new System.Diagnostics.TextWriterTraceListener(path));
+            System.Diagnostics.Trace.AutoFlush = true;
+        }
+        catch { /* logging is best-effort */ }
     }
 
     private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
@@ -72,7 +94,7 @@ public partial class App : Application
     {
         var msg = ex?.ToString() ?? "Unknown error";
         var log = Path.Combine(AppContext.BaseDirectory, "dexbar-crash.log");
-        try { File.WriteAllText(log, $"{DateTime.Now}\n{msg}\n"); } catch { }
+        try { File.AppendAllText(log, $"{DateTime.Now}\n{msg}\n"); } catch { }
     }
 
     private static void ShowFatalError(Exception? ex)

@@ -183,6 +183,12 @@ public partial class PopupWindow : Window
             TrendLabel.Text = state.StatusText;
         }
 
+        // With no reading, TrendLabel already shows the message.
+        bool showError = reading is not null && state is MonitorState.Error;
+        ErrorPanel.Visibility = showError ? Visibility.Visible : Visibility.Collapsed;
+        ErrorLabel.Text = showError ? state.StatusText : "";
+        ErrorLabel.ToolTip = showError ? state.StatusText : null;
+
         // Status chip
         (StatusLabel.Text, StatusLabel.Foreground) = state switch
         {
