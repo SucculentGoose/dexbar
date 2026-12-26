@@ -595,7 +595,7 @@ PlasmaExtras.Representation {
     // ── Helpers ──────────────────────────────────────────────────────────
 
     function _displayValue(mgdl) {
-        return root.useMmol ? (mgdl / 18.0).toFixed(1) : String(mgdl)
+        return Dexcom.displayValue(mgdl, root.useMmol)
     }
 
     function _trendArrow(trend) {

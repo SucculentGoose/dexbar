@@ -5,6 +5,22 @@ All notable changes to DexBar will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.12] - 2026-12-25
+
+### Fixed (macOS, Linux, Windows, KDE)
+- Choosing a short refresh interval no longer makes new readings, and low alerts, arrive minutes late
+- Readings below or above the sensor's range now show as LOW or HIGH instead of 39 or 401
+
+### Fixed (Linux, KDE)
+- DexBar now checks for a new reading shortly after your computer wakes from sleep
+
+### Fixed (KDE)
+- Logging in as a different person after a session expires no longer mixes in the previous person's readings
+
+### Fixed (Windows)
+- A long connection error before the first reading no longer opens a "Fatal Error" box
+- Chart hour labels are now correct in time zones offset by 30 or 45 minutes
+
 ## [1.9.11] - 2026-12-24
 
 ### Fixed (macOS, Linux)

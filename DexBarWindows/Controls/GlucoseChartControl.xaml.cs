@@ -216,7 +216,10 @@ public partial class GlucoseChartControl : UserControl
     private void DrawXAxis(DrawingContext dc, Rect plotRect, DateTime startTime, DateTime now, Func<DateTime, double> toX)
     {
         var labelBrush = new SolidColorBrush(LabelColor);
-        var firstHour = new DateTime(startTime.Year, startTime.Month, startTime.Day, startTime.Hour, 0, 0, DateTimeKind.Utc).AddHours(1);
+        // Whole local hours: some time zones are offset from UTC by 30 or 45 minutes.
+        var localStart = startTime.ToLocalTime();
+        var firstHour = new DateTime(localStart.Year, localStart.Month, localStart.Day, localStart.Hour, 0, 0, DateTimeKind.Local)
+            .AddHours(1).ToUniversalTime();
         int span = (int)(now - startTime).TotalHours;
         int stride = span <= 3 ? 1 : span <= 6 ? 2 : span <= 12 ? 3 : 6;
         for (var t = firstHour; t <= now; t = t.AddHours(stride))

@@ -76,7 +76,10 @@ MainActor.assumeIsolated {
 
     // Redraw once a minute so an old reading turns grey even when no poll happens.
     let staleTimer = Foundation.Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
-        Task { @MainActor in tray.update() }
+        Task { @MainActor in
+            tray.update()
+            await monitor.refreshIfOverdue()
+        }
     }
     _ = staleTimer // retain
 

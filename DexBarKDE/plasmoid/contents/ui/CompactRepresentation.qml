@@ -51,9 +51,7 @@ MouseArea {
         visible: !busyIndicator.visible
         text: {
             if (root.reading === null) return root.hasError ? "⚠ --" : "--"
-            var val = root.useMmol
-                ? (root.reading.value / 18.0).toFixed(1)
-                : String(root.reading.value)
+            var val = Dexcom.displayValue(root.reading.value, root.useMmol)
             var arrow = _trendArrow(root.reading.trend)
             var parts = val + " " + arrow
             if (root.delta !== "") parts += " " + root.delta

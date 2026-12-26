@@ -84,6 +84,13 @@ public enum ReadingHistory {
     /// Two readings further apart than this are not compared for a delta
     /// (allows one missed reading plus jitter).
     public static let maxDeltaGap: TimeInterval = 11 * 60
+    /// Time allowed for a reading to be uploaded before it counts as overdue.
+    public static let uploadGrace: TimeInterval = 30
+
+    /// When the reading after `lastReading` should be available.
+    public static func nextReadingDue(after lastReading: Date) -> Date {
+        lastReading.addingTimeInterval(readingInterval + uploadGrace)
+    }
 
     /// How many readings to request so that the gap since `lastReading`
     /// is backfilled (e.g. after sleep), capped at the API maximum.
@@ -94,8 +101,9 @@ public enum ReadingHistory {
     }
 
     /// `newer.value - older.value`, or nil when the readings are too far apart
-    /// for the difference to be meaningful.
+    /// for the difference to be meaningful or either one is LOW or HIGH.
     public static func delta(from older: GlucoseReading, to newer: GlucoseReading) -> Int? {
+        guard !older.isOutOfRange, !newer.isOutOfRange else { return nil }
         guard newer.date.timeIntervalSince(older.date) <= maxDeltaGap else { return nil }
         return newer.value - older.value
     }
