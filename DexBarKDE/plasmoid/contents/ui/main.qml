@@ -153,6 +153,7 @@ PlasmoidItem {
         }
     }
     property string _installCommand: ""
+    property int _updateRetries: 0
 
     // ── Notifications ──────────────────────────────────────────────────────
     Notification {
@@ -378,7 +379,21 @@ PlasmoidItem {
         const current = Plasmoid.metaData.version
         if (!current) return
         Updater.fetchLatest(function(release) {
-            if (!release || !Updater.isNewer(release.version, current)) return
+            if (!release) {
+                console.warn("DexBar: update check failed")
+                // Retry a few times soon, e.g. when the network isn't up yet after login.
+                if (root._updateRetries < 5) {
+                    root._updateRetries++
+                    updateTimer.interval = 5 * 60 * 1000
+                } else {
+                    root._updateRetries = 0
+                    updateTimer.interval = 24 * 60 * 60 * 1000
+                }
+                return
+            }
+            root._updateRetries = 0
+            updateTimer.interval = 24 * 60 * 60 * 1000
+            if (!Updater.isNewer(release.version, current)) return
             if (root.updateState === "installing" || root.updateState === "installed") return
             root._latestRelease = release
             root.updateVersion = release.version

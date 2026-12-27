@@ -17,6 +17,7 @@ struct SettingsView: View {
     @AppStorage("glucoseUnit") private var unitRaw = GlucoseUnit.mgdL.rawValue
     @AppStorage("refreshIntervalMinutes") private var refreshMinutes = 5.0
     @State private var launchAtLogin = (SMAppService.mainApp.status == .enabled)
+    @State private var launchAtLoginError: String?
 
     // Alerts
     @AppStorage("alertUrgentHighEnabled") private var alertUrgentHigh = true
@@ -83,10 +84,10 @@ struct SettingsView: View {
                     }
                     .disabled(username.isEmpty || password.isEmpty || isConnecting)
                     Button("Sign Out") {
-                        monitor.signOut()
+                        let passwordRemoved = monitor.signOut()
                         username = ""
                         password = ""
-                        connectionStatus = ""
+                        connectionStatus = passwordRemoved ? "" : "Password couldn't be removed"
                     }
                     .disabled(isConnecting)
                     if !connectionStatus.isEmpty {
@@ -109,6 +110,11 @@ struct SettingsView: View {
             Section("General") {
                 Toggle("Launch at login", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, enabled in
+                        // Also fires when a failed change is reverted below; nothing to do then.
+                        let status = SMAppService.mainApp.status
+                        if enabled && status == .enabled { return }
+                        if !enabled && status == .notRegistered { return }
+                        launchAtLoginError = nil
                         do {
                             if enabled {
                                 try SMAppService.mainApp.register()
@@ -116,9 +122,14 @@ struct SettingsView: View {
                                 try SMAppService.mainApp.unregister()
                             }
                         } catch {
-                            launchAtLogin = !enabled // revert if it fails
+                            launchAtLoginError = error.localizedDescription
+                            launchAtLogin = SMAppService.mainApp.status == .enabled
                         }
                     }
+                if let launchAtLoginError {
+                    Text(launchAtLoginError)
+                        .font(.caption).foregroundStyle(.red)
+                }
             }
             Section("Menu Bar") {
                 Toggle("Color-coded indicator dot", isOn: $monitor.coloredMenuBar)

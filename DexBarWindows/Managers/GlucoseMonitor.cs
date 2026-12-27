@@ -345,7 +345,8 @@ public class GlucoseMonitor : IDisposable
         SuccessfulStarts++;
         await StopAsync();
 
-        CredentialStorage.DeletePassword();
+        var passwordRemoved = CredentialStorage.DeletePassword();
+        var historyRemoved = false;
         Settings.DexcomUsername = null;
         Settings.Save();
 
@@ -357,13 +358,25 @@ public class GlucoseMonitor : IDisposable
             CurrentReading = null;
             _latestReadingDate = null;
             LastUpdated = null;
-            SaveReadingsToDisk(RecentReadings);
+            historyRemoved = SaveReadingsToDisk(RecentReadings);
+            try { File.Delete(ReadingsPath + ".bak"); }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.WriteLine($"Failed to delete readings backup: {ex}");
+                historyRemoved = false;
+            }
         }
         finally
         {
             _pollLock.Release();
         }
         NotifyUpdate();
+
+        var failures = new List<string>();
+        if (!passwordRemoved) failures.Add("Password couldn't be removed.");
+        if (!historyRemoved) failures.Add("Reading history couldn't be removed.");
+        if (failures.Count > 0)
+            throw new InvalidOperationException(string.Join(" ", failures));
     }
 
     /// <summary>
@@ -898,7 +911,7 @@ public class GlucoseMonitor : IDisposable
         }
     }
 
-    private void SaveReadingsToDisk(List<GlucoseReading> readings)
+    private bool SaveReadingsToDisk(List<GlucoseReading> readings)
     {
         try
         {
@@ -919,11 +932,13 @@ public class GlucoseMonitor : IDisposable
             var tempPath = ReadingsPath + ".tmp";
             File.WriteAllText(tempPath, json);
             File.Move(tempPath, ReadingsPath, overwrite: true);
+            return true;
         }
         catch (Exception ex)
         {
             // Non-fatal: disk save failure should not crash the app
             System.Diagnostics.Trace.WriteLine($"Failed to save readings: {ex}");
+            return false;
         }
     }
 

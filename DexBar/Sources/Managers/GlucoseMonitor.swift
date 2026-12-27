@@ -158,16 +158,31 @@ final class GlucoseMonitor {
         Self.saveQueue.async {
             let dir = url.deletingLastPathComponent()
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let data = try? JSONEncoder().encode(readings)
-            try? data?.write(to: url, options: .atomic)
+            do {
+                try JSONEncoder().encode(readings).write(to: url, options: .atomic)
+            } catch {
+                NSLog("DexBar: could not save reading history: \(error)")
+            }
         }
     }
 
     private func loadPersistedReadings() {
         guard let url = readingsURL,
-              let data = try? Data(contentsOf: url),
-              let readings = try? JSONDecoder().decode([GlucoseReading].self, from: data) else { return }
-        recentReadings = readings
+              FileManager.default.fileExists(atPath: url.path) else { return }
+        do {
+            let data = try Data(contentsOf: url)
+            recentReadings = try JSONDecoder().decode([GlucoseReading].self, from: data)
+        } catch {
+            NSLog("DexBar: could not load reading history: \(error)")
+            // Keep the unreadable file so the next save doesn't overwrite the history in it.
+            let backup = url.appendingPathExtension("bak")
+            try? FileManager.default.removeItem(at: backup)
+            do {
+                try FileManager.default.moveItem(at: url, to: backup)
+            } catch {
+                NSLog("DexBar: could not back up reading history: \(error)")
+            }
+        }
     }
 
     private func loadSettings() {
@@ -325,16 +340,22 @@ final class GlucoseMonitor {
     }
 
     /// Stops monitoring and removes the saved login and reading history.
-    func signOut() {
+    /// Returns false if the password couldn't be removed from the Keychain.
+    @discardableResult
+    func signOut() -> Bool {
         stop()
         credentialsRejected = false
-        KeychainService.delete(key: "password")
+        let passwordRemoved = KeychainService.delete(key: "password")
         defaults.removeObject(forKey: "dexcomUsername")
         defaults.removeObject(forKey: "historyAccount")
         currentReading = nil
         recentReadings = []
         lastUpdated = nil
         saveReadings()
+        if let url = readingsURL {
+            try? FileManager.default.removeItem(at: url.appendingPathExtension("bak"))
+        }
+        return passwordRemoved
     }
 
     func refreshNow() async {
