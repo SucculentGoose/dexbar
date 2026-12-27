@@ -208,6 +208,9 @@ final class GlucoseMonitorLinux {
     private var refreshingGeneration: Int?
     private var consecutiveStalePolls = 0
     private var autoConnectAttempts = 0
+    /// Startup keyring lookups in a row that returned no password.
+    private var passwordLookupFailures = 0
+    private static let passwordLookupLimit = 6
     /// Set when Dexcom rejects the stored password. Automatic reconnects stay off
     /// until the user connects again, since repeated failed logins can lock the account.
     private var credentialsRejected = false
@@ -324,6 +327,9 @@ final class GlucoseMonitorLinux {
         recentReadings = []
         lastUpdated = nil
         saveReadings()
+        if let url = Self.readingsURL {
+            try? FileManager.default.removeItem(at: url.appendingPathExtension("bak"))
+        }
         stop()
     }
 
@@ -385,21 +391,53 @@ final class GlucoseMonitorLinux {
         }
 #if canImport(CLibSecret)
         let generation = sessionGeneration
-        let saved = await SecretServiceStorage.load(key: "password")
+        let lookup = await SecretServiceStorage.lookup(key: "password")
         // Connected or disconnected while waiting for the keyring.
         guard generation == sessionGeneration else { return }
-        guard let password = saved, !password.isEmpty else {
-            // The keyring is often still locked or not running right after login.
-            state = .error("Can't read the saved password yet — will retry")
-            scheduleAutoConnectRetry()
-            onUpdate?()
+        guard case .found(let password) = lookup, !password.isEmpty else {
+            passwordLookupFailures += 1
+            // The keyring is often still locked or not running right after login,
+            // so give it a few minutes before asking the user to act.
+            if case .failed = lookup {
+                reportUnreadablePassword()
+            } else if passwordLookupFailures < Self.passwordLookupLimit {
+                state = .error("Can't read the saved password yet — will retry")
+                scheduleAutoConnectRetry()
+                onUpdate?()
+            } else {
+                stopPolling(credentialsError: "No saved password was found.")
+                state = .error("No saved password — reconnect in Settings")
+                onUpdate?()
+            }
             return
         }
+        passwordLookupFailures = 0
 #else
         guard let password = defaults.string(forKey: "dexcomPasswordFallback"), !password.isEmpty else { return }
 #endif
         await start(username: username, password: password, region: region)
     }
+
+#if canImport(CLibSecret)
+    /// The keyring returned an error. Keeps retrying, but tells the user once if it persists.
+    private func reportUnreadablePassword() {
+        state = .error(passwordLookupFailures >= Self.passwordLookupLimit
+            ? "Can't read the saved password — reconnect in Settings"
+            : "Can't read the saved password yet — will retry")
+        scheduleAutoConnectRetry()
+        onUpdate?()
+#if canImport(CLibNotify)
+        if passwordLookupFailures == Self.passwordLookupLimit {
+            LinuxNotificationManager.shared.send(
+                type: .monitoringStopped,
+                title: "DexBar isn't monitoring",
+                body: "The saved password can't be read. Reconnect in Settings.",
+                urgent: true
+            )
+        }
+#endif
+    }
+#endif
 
     /// Retries the startup connection with backoff (10 s, doubling up to 5 min).
     /// Uses `timer`, so connecting from Settings or stopping cancels the retry.
@@ -658,15 +696,30 @@ final class GlucoseMonitorLinux {
         guard let url = Self.readingsURL else { return }
         let readings = recentReadings
         Self.saveQueue.async {
-            let data = try? JSONEncoder().encode(readings)
-            try? data?.write(to: url, options: .atomic)
+            do {
+                try JSONEncoder().encode(readings).write(to: url, options: .atomic)
+            } catch {
+                print("DexBar: could not save reading history: \(error)")
+            }
         }
     }
 
     private func loadPersistedReadings() {
         guard let url = Self.readingsURL,
-              let data = try? Data(contentsOf: url),
-              let readings = try? JSONDecoder().decode([GlucoseReading].self, from: data) else { return }
-        recentReadings = readings
+              FileManager.default.fileExists(atPath: url.path) else { return }
+        do {
+            let data = try Data(contentsOf: url)
+            recentReadings = try JSONDecoder().decode([GlucoseReading].self, from: data)
+        } catch {
+            print("DexBar: could not load reading history: \(error)")
+            // Keep the unreadable file so the next save doesn't overwrite the history in it.
+            let backup = url.appendingPathExtension("bak")
+            try? FileManager.default.removeItem(at: backup)
+            do {
+                try FileManager.default.moveItem(at: url, to: backup)
+            } catch {
+                print("DexBar: could not back up reading history: \(error)")
+            }
+        }
     }
 }

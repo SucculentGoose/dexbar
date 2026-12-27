@@ -21,19 +21,34 @@ struct SecretServiceStorage {
         }
     }
 
+    enum LookupResult: Sendable {
+        case found(String)
+        case notFound
+        case failed
+    }
+
     static func load(key: String) async -> String? {
+        guard case .found(let value) = await lookup(key: key) else { return nil }
+        return value
+    }
+
+    /// Like `load`, but tells an empty keyring apart from one that couldn't be read.
+    static func lookup(key: String) async -> LookupResult {
         await withCheckedContinuation { continuation in
             queue.async {
-                continuation.resume(returning: loadBlocking(key: key))
+                continuation.resume(returning: lookupBlocking(key: key))
             }
         }
     }
 
-    private static func loadBlocking(key: String) -> String? {
-        guard let ptr = dexbar_secret_load(schema, key) else { return nil }
+    private static func lookupBlocking(key: String) -> LookupResult {
+        var failed: Int32 = 0
+        guard let ptr = dexbar_secret_load(schema, key, &failed) else {
+            return failed != 0 ? .failed : .notFound
+        }
         let value = String(cString: ptr)
         secret_password_free(ptr)
-        return value
+        return .found(value)
     }
 
     /// Queued before returning. `completion` is told whether the keyring accepted the delete.

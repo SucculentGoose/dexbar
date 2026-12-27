@@ -69,9 +69,10 @@ public class UpdateChecker : IDisposable
                 UpdateAvailable?.Invoke(latestVersion, downloadUrl);
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // Silent fail — update check is best-effort
+            // Update check is best-effort: log it and carry on.
+            Trace.WriteLine($"Update check failed: {ex}");
         }
     }
 

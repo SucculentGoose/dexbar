@@ -99,6 +99,20 @@
                 </Grid>
             </Border>
 
+            <!-- Connection error, shown once there is a reading (24px) -->
+            <Border x:Name="ErrorPanel"
+                    DockPanel.Dock="Top"
+                    Height="24"
+                    Padding="16,0,16,0"
+                    Visibility="Collapsed">
+                <TextBlock x:Name="ErrorLabel"
+                           FontFamily="Segoe UI"
+                           FontSize="11"
+                           Foreground="#FF453A"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" />
+            </Border>
+
             <!-- 3. Divider -->
             <Rectangle DockPanel.Dock="Top" Height="1" Fill="#3A3A3E" />
 

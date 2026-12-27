@@ -80,7 +80,7 @@ gboolean dexbar_secret_store(const char *schema_name, const char *key, const cha
     return ok;
 }
 
-char *dexbar_secret_load(const char *schema_name, const char *key) {
+char *dexbar_secret_load(const char *schema_name, const char *key, gboolean *failed) {
     GError *err = NULL;
     Watchdog watchdog;
     watchdog_start(&watchdog);
@@ -93,7 +93,12 @@ char *dexbar_secret_load(const char *schema_name, const char *key) {
         NULL
     );
     watchdog_stop(&watchdog);
-    if (err) g_error_free(err);
+    // NULL without an error means nothing is stored.
+    *failed = err != NULL;
+    if (err) {
+        g_warning("Keyring lookup failed: %s", err->message);
+        g_error_free(err);
+    }
     return result;  // caller must call secret_password_free()
 }
 

@@ -5,6 +5,29 @@ All notable changes to DexBar will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.13] - 2026-12-26
+
+### Fixed (macOS, Linux)
+- A reading history file that can't be read is now set aside as a backup instead of being overwritten
+
+### Fixed (macOS, Windows)
+- The popup now says what went wrong when there's a connection problem, not just "Error"
+- Signing out now tells you if your saved password couldn't be removed
+
+### Fixed (macOS)
+- A failed "Launch at login" change no longer makes the switch flip back and forth, and now shows why it failed
+
+### Fixed (Linux)
+- If your saved password is missing or can't be read, DexBar now asks you to reconnect instead of only waiting
+
+### Fixed (Windows)
+- If the saved password can't be read at startup, DexBar now says so and keeps trying
+- A failed startup no longer leaves a hidden DexBar process running
+- Error details are now kept in a log file, and the crash log is no longer overwritten
+
+### Fixed (KDE)
+- A failed update check is now retried after a few minutes instead of the next day
+
 ## [1.9.12] - 2026-12-25
 
 ### Fixed (macOS, Linux, Windows, KDE)

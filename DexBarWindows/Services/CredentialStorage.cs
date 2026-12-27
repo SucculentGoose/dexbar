@@ -141,9 +141,11 @@ public static class CredentialStorage
     }
 
     /// <summary>Deletes the stored Dexcom credential from Windows Credential Manager.</summary>
-    public static void DeletePassword()
+    /// <returns>False if the credential couldn't be removed; none stored counts as removed.</returns>
+    public static bool DeletePassword()
     {
-        // CredDelete returns false if the credential doesn't exist; that's acceptable.
-        CredDelete(CredentialTarget, CRED_TYPE.Generic, 0);
+        if (CredDelete(CredentialTarget, CRED_TYPE.Generic, 0))
+            return true;
+        return Marshal.GetLastWin32Error() == 1168; // ERROR_NOT_FOUND
     }
 }
