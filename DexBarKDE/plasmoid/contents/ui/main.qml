@@ -94,8 +94,12 @@ PlasmoidItem {
         repeat: true
         running: true
         onTriggered: {
-            if (!pollTimer.running || root.isLoading || root._loginInFlight) return
-            if (Date.now() - root.nextRefreshMs <= 30000) return
+            if (root.isLoading || root._loginInFlight) return
+            if (!pollTimer.running || Date.now() - root.nextRefreshMs <= 30000) {
+                // Checked here too, as failed fetches don't reach _checkAlerts()
+                root._checkStaleAlert()
+                return
+            }
             // Leave a moment for the network to reconnect
             pollTimer.interval = 3000
             pollTimer.restart()
@@ -155,6 +159,24 @@ PlasmoidItem {
         id: glucoseNotification
         componentName: "plasma_workspace"
         eventId: "notification"
+        urgency: Notification.NormalUrgency
+    }
+
+    // Separate objects, so these don't replace a low or high alert still on screen
+    Notification {
+        id: trendNotification
+        componentName: "plasma_workspace"
+        eventId: "notification"
+        iconName: "dialog-information"
+        urgency: Notification.NormalUrgency
+    }
+
+    Notification {
+        id: staleNotification
+        componentName: "plasma_workspace"
+        eventId: "notification"
+        title: "No New Readings"
+        iconName: "dialog-warning"
         urgency: Notification.NormalUrgency
     }
 
@@ -222,6 +244,9 @@ PlasmoidItem {
         // Avoid parallel logins (each failed one counts toward Dexcom account lockout)
         if (root._loginInFlight) return
         root._loginInFlight = true
+        // A retry still pending from an earlier error must not log in again
+        pollTimer.stop()
+        root.nextRefreshMs = 0
         // Keep popup credentials in memory only so an expired session can re-authenticate
         root._memUser = username
         root._memPass = password
@@ -403,6 +428,9 @@ PlasmoidItem {
         root.isLoading = false
         // Don't auto-retry credential failures — repeated bad logins can lock the account
         if (msg === Dexcom.ERR_INVALID_CREDENTIALS || msg === Dexcom.ERR_LOCKED_OUT) {
+            pollTimer.stop()
+            root.nextRefreshMs = 0
+            glucoseNotification.urgency = Notification.CriticalUrgency
             glucoseNotification.title = "DexBar stopped monitoring"
             glucoseNotification.text = msg + " Glucose alerts are off until you reconnect."
             glucoseNotification.iconName = "dialog-warning"
@@ -455,8 +483,12 @@ PlasmoidItem {
     // Send a Plasma notification if outside cooldown (15 min)
     function _checkAlerts(reading) {
         if (!Plasmoid.configuration.enableAlerts || !reading) return
-        // An old reading must not alert as if it were current
-        if (Dexcom.isStale(reading.timestampMs)) return
+        // An old reading must not alert as if it were current; only the stale alert applies
+        if (Dexcom.isStale(reading.timestampMs)) {
+            root._checkStaleAlert()
+            return
+        }
+        root._checkTrendAlert(reading)
         const val = reading.value
         const now = Date.now()
         const cooldownMs = 15 * 60 * 1000
@@ -492,9 +524,47 @@ PlasmoidItem {
         if (now - last < cooldownMs) return
 
         root._lastAlertMs[alertType] = now
+        const urgent = alertType.startsWith("urgent")
+        glucoseNotification.urgency = urgent ? Notification.CriticalUrgency : Notification.NormalUrgency
         glucoseNotification.title = title
         glucoseNotification.text = body
-        glucoseNotification.iconName = alertType.startsWith("urgent") ? "dialog-warning" : "dialog-information"
+        glucoseNotification.iconName = urgent ? "dialog-warning" : "dialog-information"
         glucoseNotification.sendEvent()
+    }
+
+    // Rising or dropping fast, independent of the level alerts
+    function _checkTrendAlert(reading) {
+        let alertType = null, title = null
+        if (reading.trend === "SingleUp" || reading.trend === "DoubleUp") {
+            alertType = "risingFast"
+            title = "Blood Sugar Rising Fast"
+        } else if (reading.trend === "SingleDown" || reading.trend === "DoubleDown") {
+            alertType = "droppingFast"
+            title = "Blood Sugar Dropping Fast"
+        }
+
+        if (!alertType) return
+        const now = Date.now()
+        if (now - (root._lastAlertMs[alertType] || 0) < 15 * 60 * 1000) return
+
+        root._lastAlertMs[alertType] = now
+        trendNotification.title = title
+        trendNotification.text = Dexcom.displayValue(reading.value, Plasmoid.configuration.useMmol)
+            + " " + Dexcom.displayUnit(Plasmoid.configuration.useMmol)
+            + " and " + Dexcom.trendDescription(reading.trend)
+        trendNotification.sendEvent()
+    }
+
+    // No new readings for a while (15 min cooldown)
+    function _checkStaleAlert() {
+        const reading = root.currentReading
+        if (!Plasmoid.configuration.enableAlerts || !reading) return
+        if (!Dexcom.isStale(reading.timestampMs)) return
+        const now = Date.now()
+        if (now - (root._lastAlertMs["staleData"] || 0) < 15 * 60 * 1000) return
+
+        root._lastAlertMs["staleData"] = now
+        staleNotification.text = "Last reading was " + Dexcom.minutesAgo(reading.timestampMs) + " minutes ago."
+        staleNotification.sendEvent()
     }
 }

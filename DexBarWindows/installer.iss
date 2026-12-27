@@ -6,7 +6,7 @@
 ;   2. iscc installer.iss
 
 #define MyAppName "DexBar"
-#define MyAppVersion "1.9.12"
+#define MyAppVersion "1.9.13"
 #define MyAppPublisher "DexBar"
 #define MyAppExeName "DexBarWindows.exe"
 #define PublishDir "bin\Release\net8.0-windows\win-x64\publish"
@@ -35,7 +35,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "startup"; Description: "Launch DexBar at Windows startup"; GroupDescription: "Other:"
+; First install only: on updates, the in-app "Launch at login" switch decides.
+Name: "startup"; Description: "Launch DexBar at Windows startup"; GroupDescription: "Other:"; Check: IsFirstInstall
 
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -50,3 +51,26 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+var
+  FirstInstall: Boolean;
+
+function InitializeSetup(): Boolean;
+begin
+  FirstInstall := not RegKeyExists(HKA,
+    'Software\Microsoft\Windows\CurrentVersion\Uninstall\{E4A7B2C1-3D5F-4A8E-9B1C-2D6F7E8A9B0C}_is1');
+  Result := True;
+end;
+
+function IsFirstInstall(): Boolean;
+begin
+  Result := FirstInstall;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  // The app's switch can create this value even when the startup task was never selected.
+  if CurUninstallStep = usUninstall then
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', '{#MyAppName}');
+end;

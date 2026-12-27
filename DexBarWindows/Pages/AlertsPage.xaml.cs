@@ -18,7 +18,11 @@ public partial class AlertsPage : System.Windows.Controls.Page
     public AlertsPage(GlucoseMonitor monitor)
     {
         _monitor = monitor;
-        _saveTimer.Tick += (_, _) => FlushSave();
+        _saveTimer.Tick += (_, _) =>
+        {
+            FlushSave();
+            _monitor.SettingsChanged(); // thresholds decide the tray icon color
+        };
         InitializeComponent();
         Unloaded += (_, _) => FlushSave();
         LoadInitialValues();

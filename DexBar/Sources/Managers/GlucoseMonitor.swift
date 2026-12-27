@@ -342,9 +342,12 @@ final class GlucoseMonitor {
     }
 
     func updateRefreshInterval(_ interval: TimeInterval) {
+        // Opening Settings calls this too, which must not push back a pending retry.
+        guard interval != refreshInterval else { return }
         refreshInterval = interval
-        // Reschedule based on last reading so the window stays aligned
-        if timer != nil {
+        // Reschedule based on last reading so the window stays aligned.
+        // With no reading yet, the pending timer may be a short retry: leave it.
+        if timer != nil, currentReading != nil {
             scheduleTimer(after: currentReading?.date)
         }
     }

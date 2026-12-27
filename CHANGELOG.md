@@ -5,6 +5,23 @@ All notable changes to DexBar will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.9.13] - 2026-12-27
+
+### Fixed (KDE)
+- The widget now warns you when no new readings have arrived for 20 minutes, and when glucose is rising or falling fast
+- Urgent alerts and "stopped monitoring" now show even in Do Not Disturb and stay on screen
+- A rejected password is no longer sent to Dexcom a second time by a pending retry
+- Time in Range only offers the longer day ranges once there is enough history to fill them
+
+### Fixed (Windows)
+- If saving your password failed, DexBar now still logs back in with the one you typed when your session expires
+- Updates no longer turn "Launch at login" back on after you switched it off, and uninstalling removes the startup entry
+- An available update can now be installed from the tray menu, even after a glucose alert
+- Changing units, colors, the delta setting or alert thresholds now updates the tray icon right away
+
+### Fixed (macOS, Linux)
+- Opening or changing settings no longer pushes back the next refresh when the refresh interval is unchanged
+
 ## [1.9.12] - 2026-12-25
 
 ### Fixed (macOS, Linux, Windows, KDE)

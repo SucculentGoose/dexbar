@@ -344,6 +344,8 @@ final class GlucoseMonitorLinux {
     }
 
     func updateRefreshInterval(_ interval: TimeInterval) {
+        // Changing any Display setting calls this, so an unchanged interval keeps the schedule.
+        guard interval != refreshInterval else { return }
         refreshInterval = interval
         // Without a service the timer is the startup retry, which must not be replaced.
         if timer != nil, service != nil {
