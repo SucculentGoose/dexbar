@@ -35,7 +35,10 @@ public class TrayManager : IDisposable
     private SettingsWindow? _settingsWindow;
     private Icon?           _currentIcon;
     private bool            _disposed;
-    private string?         _pendingUpdateUrl;
+    private string?         _pendingUpdateUrl;   // what a balloon click installs
+    private string?         _availableUpdateUrl; // what the tray menu item installs
+    private bool            _installingUpdate;
+    private readonly ToolStripMenuItem _updateItem;
 
     public TrayManager()
     {
@@ -56,7 +59,15 @@ public class TrayManager : IDisposable
         var quitItem = new ToolStripMenuItem("Quit");
         quitItem.Click += (_, _) => System.Windows.Application.Current.Shutdown();
 
+        _updateItem = new ToolStripMenuItem("Install update") { Visible = false };
+        _updateItem.Click += async (_, _) =>
+        {
+            if (_availableUpdateUrl is not null)
+                await InstallUpdateAsync(_availableUpdateUrl);
+        };
+
         var contextMenu = new ContextMenuStrip();
+        contextMenu.Items.Add(_updateItem);
         contextMenu.Items.Add(_refreshItem);
         contextMenu.Items.Add(new ToolStripSeparator());
         contextMenu.Items.Add(settingsItem);
@@ -289,6 +300,9 @@ public class TrayManager : IDisposable
         if (_disposed) return;
 
         _pendingUpdateUrl = downloadUrl;
+        _availableUpdateUrl = downloadUrl;
+        _updateItem.Text = $"Install update v{newVersion}";
+        _updateItem.Visible = true;
         _notifyIcon.BalloonTipTitle = "DexBar Update Available";
         _notifyIcon.BalloonTipText  = $"Version {newVersion} is available. Click to install.";
         _notifyIcon.BalloonTipIcon  = ToolTipIcon.Info;
@@ -301,10 +315,19 @@ public class TrayManager : IDisposable
         {
             var url = _pendingUpdateUrl;
             _pendingUpdateUrl = null;
-            // async void: an escaped exception would reach the fatal error handler.
-            try { await UpdateChecker.DownloadAndLaunchInstallerAsync(url); }
-            catch (Exception ex) { System.Diagnostics.Trace.WriteLine($"Update failed: {ex}"); }
+            await InstallUpdateAsync(url);
         }
+    }
+
+    private async Task InstallUpdateAsync(string url)
+    {
+        // The balloon and the menu item must not download to the same file at once.
+        if (_installingUpdate) return;
+        _installingUpdate = true;
+        // Called from async void handlers: an escaped exception would reach the fatal error handler.
+        try { await UpdateChecker.DownloadAndLaunchInstallerAsync(url); }
+        catch (Exception ex) { System.Diagnostics.Trace.WriteLine($"Update failed: {ex}"); }
+        finally { _installingUpdate = false; }
     }
 
     // -------------------------------------------------------------------------

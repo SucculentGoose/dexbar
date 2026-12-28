@@ -73,14 +73,20 @@ public partial class DisplayPage : System.Windows.Controls.Page
     {
         if (_loading) return;
         _monitor.Settings.Unit = GlucoseUnit.MgdL;
-        _monitor.Settings.Save();
+        SaveAndRedraw();
     }
 
     private void RdMmolL_Checked(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
         _monitor.Settings.Unit = GlucoseUnit.MmolL;
+        SaveAndRedraw();
+    }
+
+    private void SaveAndRedraw()
+    {
         _monitor.Settings.Save();
+        _monitor.SettingsChanged();
     }
 
     // -------------------------------------------------------------------------
@@ -107,14 +113,14 @@ public partial class DisplayPage : System.Windows.Controls.Page
     {
         if (_loading) return;
         _monitor.Settings.ShowDelta = TglShowDelta.IsChecked == true;
-        _monitor.Settings.Save();
+        SaveAndRedraw();
     }
 
     private void TglColoredIcon_Toggled(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
         _monitor.Settings.ColoredTrayIcon = TglColoredIcon.IsChecked == true;
-        _monitor.Settings.Save();
+        SaveAndRedraw();
     }
 
     private void TglLaunchAtLogin_Toggled(object sender, RoutedEventArgs e)
@@ -128,19 +134,19 @@ public partial class DisplayPage : System.Windows.Controls.Page
     // -------------------------------------------------------------------------
 
     private void SwatchUrgentLow_Click(object sender, MouseButtonEventArgs e)
-        => PickColor(SwatchUrgentLow, hex => { _monitor.Settings.ColorUrgentLow = hex; _monitor.Settings.Save(); });
+        => PickColor(SwatchUrgentLow, hex => { _monitor.Settings.ColorUrgentLow = hex; SaveAndRedraw(); });
 
     private void SwatchLow_Click(object sender, MouseButtonEventArgs e)
-        => PickColor(SwatchLow, hex => { _monitor.Settings.ColorLow = hex; _monitor.Settings.Save(); });
+        => PickColor(SwatchLow, hex => { _monitor.Settings.ColorLow = hex; SaveAndRedraw(); });
 
     private void SwatchInRange_Click(object sender, MouseButtonEventArgs e)
-        => PickColor(SwatchInRange, hex => { _monitor.Settings.ColorInRange = hex; _monitor.Settings.Save(); });
+        => PickColor(SwatchInRange, hex => { _monitor.Settings.ColorInRange = hex; SaveAndRedraw(); });
 
     private void SwatchHigh_Click(object sender, MouseButtonEventArgs e)
-        => PickColor(SwatchHigh, hex => { _monitor.Settings.ColorHigh = hex; _monitor.Settings.Save(); });
+        => PickColor(SwatchHigh, hex => { _monitor.Settings.ColorHigh = hex; SaveAndRedraw(); });
 
     private void SwatchUrgentHigh_Click(object sender, MouseButtonEventArgs e)
-        => PickColor(SwatchUrgentHigh, hex => { _monitor.Settings.ColorUrgentHigh = hex; _monitor.Settings.Save(); });
+        => PickColor(SwatchUrgentHigh, hex => { _monitor.Settings.ColorUrgentHigh = hex; SaveAndRedraw(); });
 
     private static void PickColor(System.Windows.Controls.Border swatch, Action<string> onChanged)
     {

@@ -52,6 +52,8 @@ public class GlucoseMonitor : IDisposable
     private DexcomService? _service;
     private System.Threading.Timer? _timer;
     private string? _username;
+    // The password that last logged in, in case saving it to Credential Manager failed.
+    private string? _password;
     private volatile bool _disposed;
 
     // Serialization lock: ensures only one poll runs at a time and protects
@@ -282,6 +284,7 @@ public class GlucoseMonitor : IDisposable
         // Cancelled after the swap, so the old poll sees that it's obsolete.
         previous?.Cancel();
         _username = username;
+        _password = password;
         _consecutiveStalePolls = 0;
 
         // A different account must not inherit the previous account's readings.
@@ -321,6 +324,7 @@ public class GlucoseMonitor : IDisposable
         // Ends a hung request, so it doesn't keep holding the poll lock.
         previous?.Cancel();
         _username = null;
+        _password = null;
         _consecutiveStalePolls = 0;
 
         PostToUi(() =>
@@ -398,6 +402,11 @@ public class GlucoseMonitor : IDisposable
         Settings.RefreshInterval = interval;
         ScheduleTimerFromLastReading();
     }
+
+    /// <summary>
+    /// Redraws after a settings change that affects what is shown. Must be called on the UI thread.
+    /// </summary>
+    public void SettingsChanged() => NotifyUpdate();
 
     /// <summary>
     /// Shows a failed connection attempt as an error and raises the stale-data
@@ -545,11 +554,7 @@ public class GlucoseMonitor : IDisposable
                     return false;
                 }
 
-                // LoadPassword can throw, and the sibling catch below wouldn't see it.
-                string? password;
-                try { password = CredentialStorage.LoadPassword(); }
-                catch (Exception) { password = null; }
-
+                var password = _password;
                 if (password is null)
                 {
                     CountFailedPoll(service, isManual);

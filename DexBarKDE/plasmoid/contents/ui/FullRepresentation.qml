@@ -459,7 +459,8 @@ PlasmaExtras.Representation {
                         PlasmaComponents3.Button {
                             required property int modelData
                             text: modelData + "d"
-                            checked: root.statsRangeDays === modelData
+                            visible: modelData <= root._largestStatsRange()
+                            checked: Math.min(root.statsRangeDays, root._largestStatsRange()) === modelData
                             checkable: true
                             onClicked: root.statsRangeDays = modelData
                             Layout.fillWidth: true
@@ -679,6 +680,17 @@ PlasmaExtras.Representation {
             labels.push({ label: root._displayValue(v), y: y })
         }
         return labels
+    }
+
+    // History isn't saved across restarts, so only offer ranges that would show more
+    // data than the next shorter one
+    function _largestStatsRange() {
+        if (root.history.length === 0) return 2
+        var spanDays = (Date.now() - root.history[root.history.length - 1].timestampMs) / (24 * 60 * 60 * 1000)
+        var ranges = [2, 7, 14, 30, 90]
+        var i = 0
+        while (i < ranges.length - 1 && spanDays > ranges[i]) i++
+        return ranges[i]
     }
 
     // Filter history to selected stats day range
