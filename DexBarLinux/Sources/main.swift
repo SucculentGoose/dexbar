@@ -13,6 +13,12 @@ import CLibNotify
 
 // MARK: - Bootstrap
 
+// The updater runs a downloaded binary with this to check that it starts.
+if CommandLine.arguments.contains("--version") {
+    print(AppVersion.current)
+    exit(0)
+}
+
 gtk_init()
 
 #if canImport(CLibNotify)

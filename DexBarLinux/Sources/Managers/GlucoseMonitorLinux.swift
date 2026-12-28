@@ -479,7 +479,10 @@ final class GlucoseMonitorLinux {
             if refreshInterval <= ReadingHistory.readingInterval, due > Date() {
                 next = min(next, max(due, Date().addingTimeInterval(30)))
             }
-            fireDate = next
+            // A clock that is behind makes the reading look like it's from the future;
+            // never wait longer than the interval or the backoff.
+            let longest = max(refreshInterval, max(floor, 60)) + 30
+            fireDate = min(next, Date().addingTimeInterval(longest))
         } else {
             fireDate = Date().addingTimeInterval(retrySoon ? floor : refreshInterval)
         }
