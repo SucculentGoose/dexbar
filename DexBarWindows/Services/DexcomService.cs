@@ -13,6 +13,7 @@ public enum DexcomErrorType
     InvalidCredentials,
     TooManyAttempts,
     SessionExpired,
+    RateLimited,
     NetworkError,
     ParseError,
     Unknown
@@ -159,6 +160,9 @@ public class DexcomService
                 "Network error fetching glucose readings.", ex);
         }
 
+        if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            throw RateLimitedError();
+
         if (response.StatusCode == HttpStatusCode.InternalServerError)
         {
             var errorBody = await response.Content.ReadAsStringAsync();
@@ -210,6 +214,9 @@ public class DexcomService
                 "Can't reach Dexcom.", ex);
         }
 
+        if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            throw RateLimitedError();
+
         if (response.StatusCode == HttpStatusCode.InternalServerError)
         {
             var errorBody = await response.Content.ReadAsStringAsync();
@@ -220,6 +227,9 @@ public class DexcomService
 
         return await response.Content.ReadAsStringAsync();
     }
+
+    private static DexcomException RateLimitedError() =>
+        new(DexcomErrorType.RateLimited, "Dexcom is limiting requests, try again later.");
 
     /// <summary>
     /// Maps a Dexcom HTTP 500 error body to the appropriate exception type.

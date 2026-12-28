@@ -21,6 +21,7 @@ final class SettingsWindow {
     private var refreshCombo: GWidget?
     private var coloredTrayCheck: GWidget?
     private var autoStartCheck: GWidget?
+    private var autoStartErrorLabel: GWidget?
 
     // Alerts tab
     private var urgentHighCheck: GWidget?
@@ -172,6 +173,10 @@ final class SettingsWindow {
         coloredTrayCheck = gtk_check_button_new()
         gtkConnect(coloredTrayCheck, signal: "toggled") { [weak self] in self?.saveDisplaySettings() }
         gtk_grid_attach(asGrid(grid), coloredTrayCheck, 1, row, 1, 1)
+        row += 1
+
+        autoStartErrorLabel = gtk_label_new("")
+        gtk_grid_attach(asGrid(grid), autoStartErrorLabel, 0, row, 2, 1)
 
         return grid
     }
@@ -409,10 +414,20 @@ final class SettingsWindow {
 
     private func handleAutoStartToggle() {
         if isLoading { return }
-        if gtk_check_button_get_active(asCheck(autoStartCheck)) != 0 {
-            AutoStart.enable()
-        } else {
-            AutoStart.disable()
+        do {
+            if gtk_check_button_get_active(asCheck(autoStartCheck)) != 0 {
+                try AutoStart.enable()
+            } else {
+                try AutoStart.disable()
+            }
+            gtk_label_set_text(asLabel(autoStartErrorLabel), "")
+        } catch {
+            fputs("Launch at Login change failed: \(error)\n", stderr)
+            gtk_label_set_text(asLabel(autoStartErrorLabel), "⚠ Couldn't change Launch at Login")
+            // Show the real state again; isLoading stops this from re-entering.
+            isLoading = true
+            gtk_check_button_set_active(asCheck(autoStartCheck), AutoStart.isEnabled ? 1 : 0)
+            isLoading = false
         }
     }
 }

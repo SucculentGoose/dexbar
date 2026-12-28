@@ -154,6 +154,28 @@ final class LinuxUpdater {
             onStatusChange?("⚠ Install failed (copy incomplete)")
             return
         }
+        // A binary that can't start here (e.g. missing Swift libraries) must not replace one that works.
+        let probe = Process()
+        probe.executableURL = URL(fileURLWithPath: stagePath)
+        probe.arguments     = ["--version"]
+        do { try probe.run(); probe.waitUntilExit() } catch {
+            try? FileManager.default.removeItem(atPath: stagePath)
+            onStatusChange?("⚠ New version can't run here")
+            return
+        }
+        guard probe.terminationStatus == 0 else {
+            try? FileManager.default.removeItem(atPath: stagePath)
+            onStatusChange?("⚠ New version can't run here")
+            return
+        }
+        // Keep the old binary as a fallback
+        let backupPath = currentPath + ".bak"
+        try? FileManager.default.removeItem(atPath: backupPath)
+        do { try FileManager.default.copyItem(atPath: currentPath, toPath: backupPath) } catch {
+            try? FileManager.default.removeItem(atPath: stagePath)
+            onStatusChange?("⚠ Install failed (couldn't back up)")
+            return
+        }
         // rename() is atomic on the same filesystem
         guard rename(stagePath, currentPath) == 0 else {
             onStatusChange?("⚠ Install failed (rename errno \(errno))")

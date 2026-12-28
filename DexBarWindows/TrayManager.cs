@@ -45,6 +45,7 @@ public class TrayManager : IDisposable
         _monitor = new GlucoseMonitor();
         _monitor.OnUpdate = HandleUpdate;
         _monitor.OnAlert  = HandleAlert;
+        _monitor.OnRetryRequested = () => _retryWait?.Cancel();
 
         _refreshItem = new ToolStripMenuItem("Refresh Now");
         _refreshItem.Click += async (_, _) =>
@@ -148,6 +149,18 @@ public class TrayManager : IDisposable
 
     private static readonly int[] AutoStartRetryDelaysMs = { 30_000, 60_000, 120_000, 300_000 };
 
+    // Cancelled to end the current startup retry wait early. UI thread only.
+    private CancellationTokenSource? _retryWait;
+
+    private async Task WaitForRetryAsync(int delayMs)
+    {
+        using var wait = new CancellationTokenSource();
+        _retryWait = wait;
+        try { await Task.Delay(delayMs, wait.Token); }
+        catch (OperationCanceledException) { /* retry now */ }
+        finally { _retryWait = null; }
+    }
+
     private async Task LoadPasswordWithRetryAsync(string username, DexcomRegion region)
     {
         try
@@ -158,7 +171,7 @@ public class TrayManager : IDisposable
             {
                 var delay = AutoStartRetryDelaysMs[Math.Min(attempt, AutoStartRetryDelaysMs.Length - 1)];
                 _monitor.ReportConnectFailure($"Couldn't read the saved password — retrying in {delay / 1000}s");
-                await Task.Delay(delay);
+                await WaitForRetryAsync(delay);
                 if (_monitor.SuccessfulStarts != startsBefore) return;
 
                 string? password;
@@ -170,7 +183,10 @@ public class TrayManager : IDisposable
                 }
 
                 if (password is null)
+                {
+                    _monitor.ReportConnectFailure("No saved password — reconnect in Settings.");
                     OpenSettings();
+                }
                 else
                     await AutoStartWithRetryAsync(username, password, region);
                 return;
@@ -195,14 +211,31 @@ public class TrayManager : IDisposable
             {
                 try
                 {
-                    await _monitor.StartAsync(username, password, region);
-                    return;
+                    if (await _monitor.StartAsync(username, password, region, isStartup: true))
+                        return;
+                    // The user is connecting from Settings; try again only if that fails.
+                    await WaitForRetryAsync(AutoStartRetryDelaysMs[0]);
                 }
                 catch (DexcomException ex) when (ex.ErrorType == DexcomErrorType.InvalidCredentials)
                 {
                     if (_monitor.SuccessfulStarts == startsBefore)
+                    {
+                        _monitor.ReportConnectFailure("Dexcom rejected the saved password — reconnect in Settings.");
                         System.Windows.Application.Current.Dispatcher.Invoke(OpenSettings);
+                    }
                     return;
+                }
+                catch (DexcomException ex) when (ex.ErrorType == DexcomErrorType.RateLimited)
+                {
+                    if (_monitor.SuccessfulStarts != startsBefore) return;
+
+                    var delay = Math.Max(
+                        AutoStartRetryDelaysMs[Math.Min(attempt, AutoStartRetryDelaysMs.Length - 1)],
+                        (int)_monitor.Settings.RefreshInterval.TotalMilliseconds);
+                    attempt++;
+                    _monitor.ReportConnectFailure($"Dexcom is limiting requests — retrying in {delay / 1000}s");
+                    // Not cut short by Refresh Now: asking sooner would prolong the limit.
+                    await Task.Delay(delay);
                 }
                 catch (DexcomException ex) when (ex.ErrorType == DexcomErrorType.TooManyAttempts)
                 {
@@ -218,7 +251,7 @@ public class TrayManager : IDisposable
                     var delay = AutoStartRetryDelaysMs[Math.Min(attempt, AutoStartRetryDelaysMs.Length - 1)];
                     attempt++;
                     _monitor.ReportConnectFailure($"Can't reach Dexcom — retrying in {delay / 1000}s");
-                    await Task.Delay(delay);
+                    await WaitForRetryAsync(delay);
                 }
             }
         }

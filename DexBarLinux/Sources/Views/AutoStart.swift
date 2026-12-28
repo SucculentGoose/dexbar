@@ -13,9 +13,9 @@ enum AutoStart {
         FileManager.default.fileExists(atPath: desktopFileURL.path)
     }
 
-    static func enable() {
+    static func enable() throws {
         let dir = desktopFileURL.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
         // /proc/self/exe gives the absolute path even if started with a relative argv[0]
         var buf = [CChar](repeating: 0, count: 4096)
@@ -38,10 +38,11 @@ enum AutoStart {
             Hidden=false
             X-GNOME-Autostart-enabled=true
             """
-        try? content.write(to: desktopFileURL, atomically: true, encoding: .utf8)
+        try content.write(to: desktopFileURL, atomically: true, encoding: .utf8)
     }
 
-    static func disable() {
-        try? FileManager.default.removeItem(at: desktopFileURL)
+    static func disable() throws {
+        guard isEnabled else { return }
+        try FileManager.default.removeItem(at: desktopFileURL)
     }
 }

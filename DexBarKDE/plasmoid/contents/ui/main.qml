@@ -490,6 +490,9 @@ PlasmoidItem {
         const dueInMs = Dexcom.READING_INTERVAL_MS + 15000 - msSinceReading
         if (intervalMs <= Dexcom.READING_INTERVAL_MS && dueInMs > 0)
             nextMs = Math.min(nextMs, Math.max(30000, dueInMs))
+        // A clock that is behind makes the reading look like it's from the future;
+        // never wait longer than the interval or the backoff
+        nextMs = Math.min(nextMs, Math.max(intervalMs, floorMs) + 15000)
         pollTimer.interval = nextMs
         pollTimer.restart()
         root.nextRefreshMs = nowMs + nextMs

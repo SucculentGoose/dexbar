@@ -72,7 +72,14 @@ public partial class AccountPage : System.Windows.Controls.Page
 
         try
         {
-            await _monitor.StartAsync(username, password, region);
+            if (!await _monitor.StartAsync(username, password, region))
+            {
+                ShowStatus(InfoBarSeverity.Warning, "Not connected", "Replaced by a newer request.");
+                BtnConnect.IsEnabled = true;
+                BtnSignOut.IsEnabled = true;
+                BtnConnect.Content = "Connect";
+                return;
+            }
 
             try
             {
