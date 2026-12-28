@@ -225,6 +225,17 @@
                 type="application/octet-stream"
             />
         </item>
+        <item>
+            <title>DexBar Windows 1.9.13</title>
+            <pubDate>Mon, 28 Dec 2026 04:25:23 +0000</pubDate>
+            <sparkle:version>1.9.13</sparkle:version>
+            <sparkle:shortVersionString>1.9.13</sparkle:shortVersionString>
+            <enclosure
+                url="https://github.com/SucculentGoose/dexbar/releases/download/v1.9.13/DexBarSetup-v1.9.13.exe"
+                length="52033336"
+                type="application/octet-stream"
+            />
+        </item>
         <!-- Windows releases are added here automatically by the GitHub Actions release workflow -->
     </channel>
 </rss>
