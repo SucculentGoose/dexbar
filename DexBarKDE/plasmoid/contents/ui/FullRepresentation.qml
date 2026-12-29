@@ -36,6 +36,17 @@ PlasmaExtras.Representation {
     signal installUpdateRequested()
     signal restartPlasmaRequested()
 
+    // Don't leave a password typed in the popup behind once it has been used
+    onIsConnectedChanged: {
+        if (isConnected) passwordInput.text = Qt.binding(function() { return Plasmoid.configuration.password })
+    }
+
+    // Back to the saved configuration, which is empty if nothing was saved
+    function _resetLoginFields() {
+        usernameInput.text = Qt.binding(function() { return Plasmoid.configuration.username })
+        passwordInput.text = Qt.binding(function() { return Plasmoid.configuration.password })
+    }
+
     implicitWidth: Kirigami.Units.gridUnit * 16
     implicitHeight: contentColumn.implicitHeight + Kirigami.Units.largeSpacing * 2
 
@@ -587,7 +598,10 @@ PlasmaExtras.Representation {
                 PlasmaComponents3.Button {
                     text: "Disconnect"
                     icon.name: "network-disconnect"
-                    onClicked: root.disconnectRequested()
+                    onClicked: {
+                        root._resetLoginFields()
+                        root.disconnectRequested()
+                    }
                 }
             }
         }

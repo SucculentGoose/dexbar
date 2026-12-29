@@ -15,6 +15,7 @@ const APP_ID = "d8665ade-9673-4e27-9ff6-92db4ce13d13"
 const ERR_INVALID_CREDENTIALS = "Invalid credentials."
 const ERR_SESSION_EXPIRED     = "Session expired."
 const ERR_LOCKED_OUT          = "Too many login attempts, try again later."
+const ERR_RATE_LIMITED        = "Too many requests to Dexcom (HTTP 429)."
 
 const STALE_MINUTES = 20
 const READING_INTERVAL_MS = 5 * 60 * 1000
@@ -190,6 +191,7 @@ function fetchReadings(baseUrl, sessionId, maxCount, onSuccess, onError, minutes
     xhr.onreadystatechange = function() {
         if (xhr.readyState !== XMLHttpRequest.DONE) return
         if (xhr.status === 500) { onError(serverErrorMessage(xhr.responseText)); return }
+        if (xhr.status === 429) { onError(ERR_RATE_LIMITED); return }
         if (xhr.status < 200 || xhr.status >= 300) { onError("HTTP " + xhr.status); return }
         let raw
         try { raw = JSON.parse(xhr.responseText) } catch(e) { onError("Parse error"); return }
@@ -219,6 +221,7 @@ function _post(url, body, onSuccess, onError) {
     xhr.onreadystatechange = function() {
         if (xhr.readyState !== XMLHttpRequest.DONE) return
         if (xhr.status === 500) { onError(serverErrorMessage(xhr.responseText)); return }
+        if (xhr.status === 429) { onError(ERR_RATE_LIMITED); return }
         if (xhr.status < 200 || xhr.status >= 300) { onError("HTTP " + xhr.status); return }
         onSuccess(xhr.responseText)
     }
