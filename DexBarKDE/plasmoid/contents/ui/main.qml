@@ -29,6 +29,7 @@ PlasmoidItem {
     property int _generation: 0              // bumped to ignore callbacks of obsolete requests
     property var _xhr: null                  // request guarded by requestWatchdog
     property int _stalePolls: 0              // polls in a row without a new reading
+    property int _failures: 0                // failures in a row, for the retry backoff
     property string _memUser: ""             // popup credentials, memory only (never saved)
     property string _memPass: ""
     property string _memRegion: "US"
@@ -63,7 +64,7 @@ PlasmoidItem {
         nextRefreshMs: root.nextRefreshMs
         // preferredRepresentation is compact, so this is only seen while expanded
         popupShown: root.expanded
-        onLoginRequested: function(u, p, r) { root.login(u, p, r) }
+        onLoginRequested: function(u, p, r) { root._failures = 0; root.login(u, p, r) }
         onRefreshRequested: root.fetchReadings(true)
         onDisconnectRequested: root.disconnect()
         updateState: root.updateState
@@ -315,6 +316,7 @@ PlasmoidItem {
                 const previousMs = root.currentReading ? root.currentReading.timestampMs : 0
                 root._initialFetchDone = true
                 root._reauthPending = false
+                root._failures = 0
                 root.readingHistory = Dexcom.mergeReadings(root.readingHistory, readings, 25920)
                 root.currentReading = root.readingHistory[0]
                 // Manual refreshes don't count toward the stale-poll backoff.
@@ -359,6 +361,7 @@ PlasmoidItem {
         root._loginInFlight = false
         root.isLoading = false
         root._stalePolls = 0
+        root._failures = 0
         root._reauthPending = false
         root._sessionId = ""
         root.isConnected = false
@@ -453,9 +456,15 @@ PlasmoidItem {
             return
         }
         if (root._hasCredentials()) {
-            pollTimer.interval = 60000  // retry in 1 minute on error
+            // Retry after 1 minute, doubling up to 5 min while failures continue
+            let retryMs = Math.min(60000 * Math.pow(2, root._failures), 300000)
+            root._failures++
+            // When rate limited, wait at least a full poll interval
+            if (msg === Dexcom.ERR_RATE_LIMITED)
+                retryMs = Math.max(retryMs, (Plasmoid.configuration.pollInterval || 300) * 1000)
+            pollTimer.interval = retryMs
             pollTimer.restart()
-            root.nextRefreshMs = Date.now() + 60000
+            root.nextRefreshMs = Date.now() + retryMs
         }
     }
 
