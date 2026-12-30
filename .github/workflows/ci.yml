@@ -1,10 +1,15 @@
 name: CI
 
+# Fixes land on next; releases go through a PR into main. One run for each.
 on:
   push:
-    branches: ["**"]
+    branches: [next]
   pull_request:
-    branches: ["**"]
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-windows:
@@ -69,6 +74,8 @@ jobs:
 
   test:
     name: Run Tests
+    # Mac runners are scarce, so only test on the release PR.
+    if: github.event_name == 'pull_request'
     runs-on: macos-15
 
     steps:
