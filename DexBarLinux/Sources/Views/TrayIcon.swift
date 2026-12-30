@@ -12,6 +12,7 @@ final class TrayIcon {
     private var onTogglePopup: (() -> Void)?
     private var onOpenSettings: (() -> Void)?
     private var iconCounter = 0
+    private var lastIconKey: String?  // what the current icon file shows
 
     // D-Bus
     private var busOwnerId: guint = 0
@@ -316,6 +317,9 @@ final class TrayIcon {
 
     /// Writes a 128×128 SVG icon with glucose value, trend arrow, and delta.
     private func setIconReading(_ value: String, arrow: String, delta: String?, color: String) {
+        // Called at least once a minute; don't rewrite and reload an unchanged icon.
+        let key = "\(value)|\(arrow)|\(delta ?? "")|\(color)"
+        guard key != lastIconKey else { return }
         iconCounter += 1
         let iconName = "dexbar-\(iconCounter)"
         let svgFile  = iconDir.appendingPathComponent("\(iconName).svg")
@@ -357,7 +361,9 @@ final class TrayIcon {
             """
         }
 
-        try? svg.write(to: svgFile, atomically: true, encoding: .utf8)
+        // Remember it only if the write worked, so a failed write is tried again.
+        let written: Void? = try? svg.write(to: svgFile, atomically: true, encoding: .utf8)
+        lastIconKey = written == nil ? nil : key
 
         currentIconName = iconName
         emitNewIcon()

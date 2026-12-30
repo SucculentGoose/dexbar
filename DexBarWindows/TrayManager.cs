@@ -38,6 +38,7 @@ public class TrayManager : IDisposable
     private string?         _pendingUpdateUrl;   // what a balloon click installs
     private string?         _availableUpdateUrl; // what the tray menu item installs
     private bool            _installingUpdate;
+    private string?         _notifiedVersion;    // update already announced by a balloon
     private readonly ToolStripMenuItem _updateItem;
 
     public TrayManager()
@@ -332,10 +333,14 @@ public class TrayManager : IDisposable
         }
         if (_disposed) return;
 
-        _pendingUpdateUrl = downloadUrl;
         _availableUpdateUrl = downloadUrl;
         _updateItem.Text = $"Install update v{newVersion}";
         _updateItem.Visible = true;
+
+        // Announce each version once: repeats could replace a glucose alert.
+        if (newVersion == _notifiedVersion) return;
+        _notifiedVersion = newVersion;
+        _pendingUpdateUrl = downloadUrl;
         _notifyIcon.BalloonTipTitle = "DexBar Update Available";
         _notifyIcon.BalloonTipText  = $"Version {newVersion} is available. Click to install.";
         _notifyIcon.BalloonTipIcon  = ToolTipIcon.Info;

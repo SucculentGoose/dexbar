@@ -561,7 +561,9 @@ final class GlucoseMonitor {
             } catch {
                 state = .error(error.localizedDescription)
                 consecutiveStalePolls += 1
-                scheduleTimer(after: currentReading?.date, retrySoon: Self.retriesSoon(error))
+                // With a date, scheduleTimer() ignores retrySoon, so only pass one for a quick retry.
+                let soon = Self.retriesSoon(error)
+                scheduleTimer(after: soon ? currentReading?.date : nil, retrySoon: soon)
                 return
             }
         }
