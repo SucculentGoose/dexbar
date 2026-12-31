@@ -9,6 +9,8 @@ final class SettingsWindow {
     private var window: GWidget?
     private var isLoading = false
     private weak var monitor: GlucoseMonitorLinux?
+    /// Bumped by Connect and Sign Out, so a Connect still waiting for the keyring gives up.
+    private var connectAttempt = 0
 
     // Account tab
     private var usernameEntry: GWidget?
@@ -337,6 +339,9 @@ final class SettingsWindow {
             return
         }
 
+        connectAttempt += 1
+        let attempt = connectAttempt
+
         Task { @MainActor in
             // If the field is empty, fall back to whatever is already saved in the keyring
             var password = typedPassword
@@ -349,6 +354,8 @@ final class SettingsWindow {
 #endif
                 password = saved ?? ""
             }
+            // Signed out or connected again while waiting for the keyring.
+            guard attempt == self.connectAttempt else { return }
             guard !password.isEmpty else {
                 gtk_label_set_text(asLabel(self.connectionStatusLabel), "Enter username and password")
                 return
@@ -380,6 +387,7 @@ final class SettingsWindow {
     }
 
     private func handleSignOut() {
+        connectAttempt += 1
         monitor?.signOut()
         gtk_editable_set_text(asEditable(usernameEntry), "")
         gtk_editable_set_text(asEditable(passwordEntry), "")

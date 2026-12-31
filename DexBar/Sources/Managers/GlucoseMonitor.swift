@@ -322,6 +322,9 @@ final class GlucoseMonitor {
             recentReadings = []
             currentReading = nil
             saveReadings()
+            await NotificationManager.shared.resetCooldowns()
+            // Disconnected or reconnected while resetting.
+            guard generation == sessionGeneration else { return }
         }
         defaults.set(accountKey, forKey: "historyAccount")
         await refresh(initialLoad: true)
@@ -351,6 +354,7 @@ final class GlucoseMonitor {
         currentReading = nil
         recentReadings = []
         lastUpdated = nil
+        Task { await NotificationManager.shared.resetCooldowns() }
         saveReadings()
         if let url = readingsURL {
             try? FileManager.default.removeItem(at: url.appendingPathExtension("bak"))

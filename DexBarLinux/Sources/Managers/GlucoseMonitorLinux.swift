@@ -291,6 +291,9 @@ final class GlucoseMonitorLinux {
             recentReadings = []
             currentReading = nil
             saveReadings()
+#if canImport(CLibNotify)
+            LinuxNotificationManager.shared.resetCooldowns()
+#endif
         }
         defaults.set(accountKey, forKey: "historyAccount")
         await refresh(initialLoad: true)
@@ -331,6 +334,9 @@ final class GlucoseMonitorLinux {
             try? FileManager.default.removeItem(at: url.appendingPathExtension("bak"))
         }
         stop()
+#if canImport(CLibNotify)
+        LinuxNotificationManager.shared.resetCooldowns()
+#endif
     }
 
     func refreshNow() async {

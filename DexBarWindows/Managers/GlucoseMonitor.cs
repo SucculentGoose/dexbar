@@ -318,6 +318,7 @@ public class GlucoseMonitor : IDisposable
             CurrentReading = null;
             _latestReadingDate = null;
             SaveReadingsToDisk(RecentReadings);
+            _alertCooldowns.Clear();
         }
 
         Settings.Region = region;
@@ -381,6 +382,7 @@ public class GlucoseMonitor : IDisposable
             CurrentReading = null;
             _latestReadingDate = null;
             LastUpdated = null;
+            _alertCooldowns.Clear();
             historyRemoved = SaveReadingsToDisk(RecentReadings);
             try { File.Delete(ReadingsPath + ".bak"); }
             catch (Exception ex)
