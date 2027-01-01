@@ -50,8 +50,8 @@ struct MenuBarView: View {
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
                     statusBadge
-                    if let updated = monitor.lastUpdated {
-                        Text(updated, style: .relative)
+                    if let reading = monitor.currentReading {
+                        Text("\(reading.date, style: .relative) ago")
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                     }
@@ -143,7 +143,7 @@ struct MenuBarView: View {
             // GMI footnote
             if let gmi = monitor.gmi, stats.total > 0 {
                 let span = monitor.statsDataSpanDays
-                let insufficient = span < 14
+                let insufficient = span < 13.5 // 14d can never be completely full
                 VStack(alignment: .leading, spacing: 1) {
                     HStack {
                         HStack(spacing: 4) {

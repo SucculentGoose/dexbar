@@ -238,9 +238,9 @@ final class PopupWindow {
         let badgeMarkup = "<span font='9' color='\(badgeColor)'>\(badgeIcon) \(badgeText)</span>"
         gtk_label_set_markup(asLabel(statusBadge), badgeMarkup)
 
-        // Updated time
-        if let updated = monitor.lastUpdated {
-            let ago = Int(Date().timeIntervalSince(updated) / 60)
+        // Reading age
+        if let reading = monitor.currentReading {
+            let ago = Int(Date().timeIntervalSince(reading.date) / 60)
             let agoText = ago < 1 ? "just now" : "\(ago) min ago"
             let markup = "<span font='9' color='#666666'>\(agoText)</span>"
             gtk_label_set_markup(asLabel(updatedLabel), markup)
@@ -418,7 +418,7 @@ final class PopupWindow {
             let val = unit == .mgdL ? Double(reading.value) : reading.mmolL
             let x = xFor(reading.date)
             let y = yFor(val)
-            if i == 0 {
+            if i == 0 || reading.date.timeIntervalSince(readings[i - 1].date) > ReadingHistory.maxDeltaGap {
                 cairo_move_to(cr, x, y)
             } else {
                 cairo_line_to(cr, x, y)
@@ -727,7 +727,7 @@ final class PopupWindow {
         // GMI
         if let gmi = monitor.gmi, stats.total > 0 {
             let span = monitor.statsDataSpanDays
-            let insufficient = span < 14
+            let insufficient = span < 13.5 // 14d can never be completely full
             let gmiColor = insufficient ? "#666666" : "#aaaaaa"
             let warn = insufficient ? " ⚠" : ""
             let gmiText = String(format: "GMI %.1f%%", gmi)
@@ -751,7 +751,7 @@ final class PopupWindow {
     private func updateSpanWarning() {
         guard let monitor else { return }
         let stats = monitor.tirStats
-        if let _ = monitor.gmi, stats.total > 0, monitor.statsDataSpanDays < 14 {
+        if let _ = monitor.gmi, stats.total > 0, monitor.statsDataSpanDays < 13.5 {
             gtk_widget_set_visible(spanWarningLabel, 1)
         } else {
             gtk_widget_set_visible(spanWarningLabel, 0)

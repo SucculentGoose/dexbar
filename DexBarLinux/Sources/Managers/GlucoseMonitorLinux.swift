@@ -50,10 +50,9 @@ final class GlucoseMonitorLinux {
         ReadingHistory.gmi(statsReadings)
     }
 
-    /// Actual days of data available for the selected stats range.
+    /// Days' worth of readings in the selected stats range; gaps don't count.
     var statsDataSpanDays: Double {
-        guard let oldest = statsReadings.last?.date else { return 0 }
-        return Date().timeIntervalSince(oldest) / 86400
+        Double(statsReadings.count) / Double(ReadingHistory.maxFetchCount) // 288 = one day
     }
 
     // MARK: - Chart

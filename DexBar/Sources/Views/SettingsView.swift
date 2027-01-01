@@ -334,7 +334,7 @@ struct SettingsView: View {
                 unit == .mmolL ? value.wrappedValue / 18.0 : value.wrappedValue
             },
             set: { newVal in
-                value.wrappedValue = unit == .mmolL ? newVal * 18.0 : newVal
+                value.wrappedValue = (unit == .mmolL ? newVal * 18.0 : newVal).rounded()
                 onChange(value.wrappedValue)
             }
         )
@@ -357,6 +357,11 @@ struct SettingsView: View {
         username = UserDefaults.standard.string(forKey: "dexcomUsername") ?? ""
         regionRaw = UserDefaults.standard.string(forKey: "dexcomRegion") ?? DexcomRegion.us.rawValue
         password = (try? KeychainService.load(key: "password")) ?? ""
+        // Thresholds saved by earlier versions may have hidden fractions
+        urgentHighMgdL = urgentHighMgdL.rounded()
+        alertHighMgdL = alertHighMgdL.rounded()
+        alertLowMgdL = alertLowMgdL.rounded()
+        urgentLowMgdL = urgentLowMgdL.rounded()
         // Sync AppStorage values to monitor
         monitor.unit = unit
         monitor.alertUrgentHighEnabled = alertUrgentHigh

@@ -28,7 +28,7 @@ public class GlucoseMonitor : IDisposable
     private static readonly TimeSpan UploadGrace = TimeSpan.FromSeconds(30);
     // Readings further apart than this are not compared for a delta
     // (allows one missed reading plus jitter).
-    private static readonly TimeSpan MaxDeltaGap = TimeSpan.FromMinutes(11);
+    internal static readonly TimeSpan MaxDeltaGap = TimeSpan.FromMinutes(11);
     private static readonly TimeSpan AlertCooldown = TimeSpan.FromMinutes(15);
 
     private static readonly int[] RetryDelaysMs = { 3_000, 5_000, 10_000 };
@@ -203,19 +203,9 @@ public class GlucoseMonitor : IDisposable
     }
 
     /// <summary>
-    /// Actual span (in days) of data within the selected stats time range.
+    /// Days' worth of readings in the selected stats time range; gaps don't count.
     /// </summary>
-    public double StatsDataSpanDays
-    {
-        get
-        {
-            var window = StatsWindow();
-            if (window.Count == 0) return 0;
-
-            // Newest first, so the ends of the window are the extremes.
-            return (window[0].Date - window[^1].Date).TotalDays;
-        }
-    }
+    public double StatsDataSpanDays => StatsWindow().Count / 288.0; // 288 readings = one day
 
     /// <summary>
     /// Readings filtered to the selected chart time range, newest first.

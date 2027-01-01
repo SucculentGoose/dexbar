@@ -306,7 +306,7 @@ PlasmaExtras.Representation {
                         var rangeMs = root.chartRangeHours * 3600000
                         var startMs = root.chartNowMs - rangeMs
                         slice = root._chartHistory()
-                        var minVal = 40, maxVal = 300
+                        var minVal = 40, maxVal = root._chartMaxVal()
                         var pad = 6
                         var xs = [], ys = []
                         for (var i = 0; i < slice.length; i++) {
@@ -326,7 +326,7 @@ PlasmaExtras.Representation {
                         if (slice.length === 0) return
 
                         var pad = 6
-                        var minVal = 40, maxVal = 300
+                        var minVal = 40, maxVal = root._chartMaxVal()
                         function yFor(v) {
                             var c = Math.min(Math.max(v, minVal), maxVal)
                             return height - pad - ((c - minVal) / (maxVal - minVal)) * (height - pad * 2)
@@ -352,7 +352,7 @@ PlasmaExtras.Representation {
                         ctx.lineWidth = 2
                         ctx.lineJoin = "round"
                         for (var i = 0; i < xPositions.length; i++) {
-                            if (i === 0) ctx.moveTo(xPositions[i], yPositions[i])
+                            if (i === 0 || Dexcom.isGap(slice[i - 1], slice[i])) ctx.moveTo(xPositions[i], yPositions[i])
                             else ctx.lineTo(xPositions[i], yPositions[i])
                         }
                         ctx.stroke()
@@ -682,10 +682,20 @@ PlasmaExtras.Representation {
         return labels
     }
 
+    // Top of the chart scale in mg/dL: 300, or higher to fit the readings in view
+    function _chartMaxVal() {
+        var hist = _chartHistory()
+        var maxVal = 300
+        for (var i = 0; i < hist.length; i++) maxVal = Math.max(maxVal, hist[i].value + 15)
+        return maxVal
+    }
+
     function _yAxisLabels() {
-        var minVal = 40, maxVal = 300, pad = 6
+        var minVal = 40, maxVal = _chartMaxVal(), pad = 6
         var chartHeight = 180 - 14  // total item height minus x-axis row
-        var ticks = [75, 100, 150, 200, 250]
+        // Wider spacing on a taller scale so the labels don't overlap
+        var ticks = maxVal > 300 ? [100, 200, 300] : [75, 100, 150, 200, 250]
+        if (maxVal >= 400) ticks.push(400)
         var labels = []
         for (var i = 0; i < ticks.length; i++) {
             var v = ticks[i]
@@ -740,13 +750,9 @@ PlasmaExtras.Representation {
         }
     }
 
-    // Calculate actual days of data available in filtered history
+    // Days' worth of readings in the filtered history (288 = one day); gaps don't count
     function _actualDataDays() {
-        var hist = _statsHistory()
-        if (hist.length < 2) return 0
-        var newest = hist[0].timestampMs
-        var oldest = hist[hist.length - 1].timestampMs
-        return (newest - oldest) / (24 * 60 * 60 * 1000)
+        return _statsHistory().length / 288
     }
 
     // GMI = 3.31 + 0.02392 × mean glucose mg/dL

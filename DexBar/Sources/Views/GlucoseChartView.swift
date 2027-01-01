@@ -55,11 +55,12 @@ struct GlucoseChartView: View {
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
             }
 
-            // Glucose line
-            ForEach(readings) { reading in
+            // Glucose line, one series per run of readings without a gap
+            ForEach(lineSegments(readings), id: \.reading.id) { item in
                 LineMark(
-                    x: .value("Time", reading.date),
-                    y: .value("Glucose", displayValue(reading))
+                    x: .value("Time", item.reading.date),
+                    y: .value("Glucose", displayValue(item.reading)),
+                    series: .value("Segment", item.segment)
                 )
                 .foregroundStyle(Color.accentColor.opacity(0.8))
                 .interpolationMethod(.catmullRom)
@@ -164,6 +165,20 @@ struct GlucoseChartView: View {
               idx + 1 < readings.count,
               let diff = ReadingHistory.delta(from: readings[idx + 1], to: reading) else { return nil }
         return ReadingHistory.formatDelta(diff, unit: monitor.unit)
+    }
+
+    /// Numbers each reading with its line segment; a gap starts a new one.
+    private func lineSegments(_ readings: [GlucoseReading]) -> [(reading: GlucoseReading, segment: Int)] {
+        var result: [(reading: GlucoseReading, segment: Int)] = []
+        var segment = 0
+        for reading in readings {
+            if let previous = result.last?.reading,
+               abs(previous.date.timeIntervalSince(reading.date)) > ReadingHistory.maxDeltaGap {
+                segment += 1
+            }
+            result.append((reading: reading, segment: segment))
+        }
+        return result
     }
 
     private func displayValue(_ reading: GlucoseReading) -> Double {

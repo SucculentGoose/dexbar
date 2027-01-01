@@ -238,12 +238,16 @@ public partial class GlucoseChartControl : UserControl
         var geometry = new StreamGeometry();
         using (var ctx = geometry.Open())
         {
-            bool first = true;
+            DateTime? previous = null;
             foreach (var r in readings)
             {
                 var pt = new Point(toX(r.Date), toY(DisplayVal(r, unit)));
-                if (first) { ctx.BeginFigure(pt, false, false); first = false; }
-                else ctx.LineTo(pt, true, false);
+                // Readings are newest-first; a gap starts a new figure.
+                if (previous is not DateTime p || p - r.Date > GlucoseMonitor.MaxDeltaGap)
+                    ctx.BeginFigure(pt, false, false);
+                else
+                    ctx.LineTo(pt, true, false);
+                previous = r.Date;
             }
         }
         geometry.Freeze();

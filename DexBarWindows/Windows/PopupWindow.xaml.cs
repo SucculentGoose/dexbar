@@ -216,9 +216,9 @@ public partial class PopupWindow : Window
         }
 
         // "X ago" label
-        if (_monitor.LastUpdated is DateTime updated)
+        if (_monitor.CurrentReading is { } reading)
         {
-            var ago = DateTime.UtcNow - updated;
+            var ago = DateTime.UtcNow - reading.Date;
             UpdatedLabel.Text = ago.TotalSeconds < 60
                 ? "Just now"
                 : $"{(int)ago.TotalMinutes}m ago";
@@ -283,8 +283,9 @@ public partial class PopupWindow : Window
         if (_monitor.Gmi is double gmi && stats.Total > 0)
         {
             var span = _monitor.StatsDataSpanDays;
-            GmiLabel.Foreground = span < 14 ? TextTertiary : TextSecondary;
-            GmiLabel.Text = span < 14
+            // 14d can never be completely full, so allow a small margin.
+            GmiLabel.Foreground = span < 13.5 ? TextTertiary : TextSecondary;
+            GmiLabel.Text = span < 13.5
                 ? $"GMI {gmi:F1}%  (based on {span:F1}d — 14d+ recommended)"
                 : $"GMI {gmi:F1}%  ·  {stats.Total} readings";
         }

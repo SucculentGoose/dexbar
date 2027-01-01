@@ -93,6 +93,11 @@ function isStale(timestampMs) {
     return minutesAgo(timestampMs) > STALE_MINUTES
 }
 
+// True when readings are missing between the two
+function isGap(older, newer) {
+    return newer.timestampMs - older.timestampMs > MAX_DELTA_GAP_MS
+}
+
 // newer.value - older.value, or null when the readings are too far apart to compare
 // or either is LOW or HIGH
 function readingDelta(older, newer) {

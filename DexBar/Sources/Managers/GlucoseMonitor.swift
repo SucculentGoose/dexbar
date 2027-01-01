@@ -30,10 +30,9 @@ final class GlucoseMonitor {
         recentReadings.newest(within: selectedStatsRange.interval)
     }
 
-    /// Actual days of data available for the selected stats range.
+    /// Days' worth of readings in the selected stats range; gaps don't count.
     var statsDataSpanDays: Double {
-        guard let oldest = statsReadings.last?.date else { return 0 }
-        return Date().timeIntervalSince(oldest) / 86400
+        Double(statsReadings.count) / Double(ReadingHistory.maxFetchCount) // 288 = one day
     }
 
     var tirStats: TiRStats {
@@ -193,13 +192,13 @@ final class GlucoseMonitor {
         unit = GlucoseUnit(rawValue: defaults.string(forKey: "glucoseUnit") ?? "") ?? .mgdL
         refreshInterval = double("refreshIntervalMinutes", 5) * 60
         alertUrgentHighEnabled = bool("alertUrgentHighEnabled", true)
-        alertUrgentHighThresholdMgdL = double("alertUrgentHighMgdL", 250)
+        alertUrgentHighThresholdMgdL = double("alertUrgentHighMgdL", 250).rounded()
         alertHighEnabled = bool("alertHighEnabled", true)
-        alertHighThresholdMgdL = double("alertHighMgdL", 180)
+        alertHighThresholdMgdL = double("alertHighMgdL", 180).rounded()
         alertLowEnabled = bool("alertLowEnabled", true)
-        alertLowThresholdMgdL = double("alertLowMgdL", 70)
+        alertLowThresholdMgdL = double("alertLowMgdL", 70).rounded()
         alertUrgentLowEnabled = bool("alertUrgentLowEnabled", true)
-        alertUrgentLowThresholdMgdL = double("alertUrgentLowMgdL", 55)
+        alertUrgentLowThresholdMgdL = double("alertUrgentLowMgdL", 55).rounded()
         alertRisingFastEnabled = bool("alertRisingFastEnabled", true)
         alertDroppingFastEnabled = bool("alertDroppingFastEnabled", true)
         alertStaleDataEnabled = bool("alertStaleDataEnabled", true)
