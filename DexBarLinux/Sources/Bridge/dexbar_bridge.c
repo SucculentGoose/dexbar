@@ -76,7 +76,10 @@ gboolean dexbar_secret_store(const char *schema_name, const char *key, const cha
         NULL
     );
     watchdog_stop(&watchdog);
-    if (err) g_error_free(err);
+    if (err) {
+        g_warning("Keyring store failed: %s", err->message);
+        g_error_free(err);
+    }
     return ok;
 }
 
@@ -117,6 +120,9 @@ gboolean dexbar_secret_delete(const char *schema_name, const char *key) {
     watchdog_stop(&watchdog);
     // The call also returns FALSE when nothing was stored, so only an error is a failure.
     gboolean ok = err == NULL;
-    if (err) g_error_free(err);
+    if (err) {
+        g_warning("Keyring delete failed: %s", err->message);
+        g_error_free(err);
+    }
     return ok;
 }

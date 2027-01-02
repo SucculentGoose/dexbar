@@ -15,7 +15,31 @@ final class LinuxNotificationManager: @unchecked Sendable {
     private var lastNotified: [String: Date] = [:]
     private let cooldown: TimeInterval = 15 * 60
 
+    private var failed = false
+
+    /// True when the last delivery, or the check for a notification service, failed.
+    var deliveryFailed: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return failed
+    }
+
     private init() {}
+
+    private func setDeliveryFailed(_ value: Bool) {
+        lock.lock()
+        failed = value
+        lock.unlock()
+    }
+
+    /// Asks for the notification service, so a missing one shows before an alert is lost.
+    func checkServer() {
+        let found = notify_get_server_info(nil, nil, nil, nil)
+        if found == 0 {
+            fputs("No notification service found; glucose alerts can't be shown\n", stderr)
+        }
+        setDeliveryFailed(found == 0)
+    }
 
     func send(type: AlertType, title: String, body: String, urgent: Bool = false) {
         lock.lock()
@@ -32,6 +56,7 @@ final class LinuxNotificationManager: @unchecked Sendable {
         }
         var gerror: UnsafeMutablePointer<GError>? = nil
         let shown = notify_notification_show(notification, &gerror)
+        setDeliveryFailed(gerror != nil || shown == 0)
         if let err = gerror {
             fputs("Notification error: \(String(cString: err.pointee.message))\n", stderr)
             g_error_free(err)

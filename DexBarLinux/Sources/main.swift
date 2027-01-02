@@ -50,6 +50,18 @@ MainActor.assumeIsolated {
         onOpenSettings: { settings.show() }
     )
 
+#if canImport(CLibNotify)
+    LinuxNotificationManager.shared.checkServer()
+#endif
+
+    // First run: open Settings so the user can log in.
+    if (UserDefaults.standard.string(forKey: "dexcomUsername") ?? "").isEmpty {
+        settings.show()
+    }
+
+    // The tray icon is the only way in, so open a window if there is no tray.
+    tray.onNoTray = { settings.showNoTrayNotice() }
+
     monitor.onUpdate = {
         tray.update()
         popup.update()
@@ -84,6 +96,12 @@ MainActor.assumeIsolated {
     let staleTimer = Foundation.Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
         Task { @MainActor in
             tray.update()
+#if canImport(CLibNotify)
+            // The service may have started since, for example just after login.
+            if LinuxNotificationManager.shared.deliveryFailed {
+                LinuxNotificationManager.shared.checkServer()
+            }
+#endif
             await monitor.refreshIfOverdue()
         }
     }

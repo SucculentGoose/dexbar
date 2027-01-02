@@ -32,6 +32,7 @@ struct SettingsView: View {
     @AppStorage("alertDroppingFastEnabled") private var alertDroppingFast = true
     @AppStorage("alertStaleDataEnabled")  private var alertStaleData   = true
     @AppStorage("alertCriticalEnabled")   private var alertCriticalEnabled = false
+    @State private var timeSensitiveSupported = true
 
     private let minGap = 5.0   // minimum mg/dL gap between adjacent thresholds
 
@@ -240,12 +241,16 @@ struct SettingsView: View {
                     .onChange(of: alertStaleData) { _, v in monitor.alertStaleDataEnabled = v }
             }
             Section("Focus & Do Not Disturb") {
-                Toggle("Time-sensitive urgent alerts", isOn: $alertCriticalEnabled)
+                Toggle("Time-sensitive urgent alerts", isOn: timeSensitiveSupported ? $alertCriticalEnabled : .constant(false))
+                    .disabled(!timeSensitiveSupported)
                     .onChange(of: alertCriticalEnabled) { _, v in monitor.alertCriticalEnabled = v }
-                Text("Marks Urgent High and Urgent Low alerts as time-sensitive so they can break through Focus and Do Not Disturb, when time-sensitive notifications are allowed in System Settings.")
+                Text(timeSensitiveSupported
+                     ? "Marks Urgent High and Urgent Low alerts as time-sensitive so they can break through Focus and Do Not Disturb, when time-sensitive notifications are allowed in System Settings."
+                     : "This build of DexBar can't send time-sensitive notifications, so Focus and Do Not Disturb can silence its alerts. To receive them, add DexBar to the allowed apps of each Focus in System Settings.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            .task { timeSensitiveSupported = await NotificationManager.shared.isTimeSensitiveSupported() }
             Section {
                 Text("Fires a test notification immediately, bypassing cooldowns.")
                     .font(.caption)

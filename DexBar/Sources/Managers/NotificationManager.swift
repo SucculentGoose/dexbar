@@ -24,6 +24,15 @@ actor NotificationManager {
         }
     }
 
+    /// False when macOS won't treat this build's alerts as time-sensitive (no entitlement).
+    func isTimeSensitiveSupported() async -> Bool {
+        await withCheckedContinuation { continuation in
+            UNUserNotificationCenter.current().getNotificationSettings { settings in
+                continuation.resume(returning: settings.timeSensitiveSetting != .notSupported)
+            }
+        }
+    }
+
     func send(type: AlertType, title: String, body: String, isCritical: Bool = false) async {
         let now = Date()
         if let last = lastNotified[type], now.timeIntervalSince(last) < cooldown {

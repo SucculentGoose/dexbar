@@ -19,6 +19,10 @@ final class TrayIcon {
     private var watcherId: guint = 0
     private var connection: OpaquePointer?  // GDBusConnection
     private var registrationId: guint = 0
+    private var watcherSeen = false
+
+    /// Called once if no tray host has appeared shortly after startup.
+    var onNoTray: (() -> Void)?
 
     // Dbusmenu
     private var menuServer: UnsafeMutablePointer<DbusmenuServer>?
@@ -131,12 +135,26 @@ final class TrayIcon {
             { _, _, _, userData in
                 guard let userData else { return }
                 let tray = Unmanaged<TrayIcon>.fromOpaque(userData).takeUnretainedValue()
+                tray.watcherSeen = true
                 tray.registerWithWatcher()
             },
             nil,
             Unmanaged.passUnretained(self).toOpaque(),
             nil
         )
+
+        let checkForTray: @convention(c) (gpointer?) -> gboolean = { userData in
+            guard let userData else { return 0 }
+            let tray = Unmanaged<TrayIcon>.fromOpaque(userData).takeUnretainedValue()
+            MainActor.assumeIsolated {
+                if !tray.watcherSeen {
+                    fputs("No system tray found (org.kde.StatusNotifierWatcher)\n", stderr)
+                    tray.onNoTray?()
+                }
+            }
+            return 0  // run once
+        }
+        g_timeout_add(10_000, checkForTray, Unmanaged.passUnretained(self).toOpaque())
     }
 
     private func onBusAcquired(connection: OpaquePointer) {
@@ -144,7 +162,10 @@ final class TrayIcon {
 
         var error: UnsafeMutablePointer<GError>?
         guard let nodeInfo = g_dbus_node_info_new_for_xml(Self.sniInterfaceXML, &error) else {
-            if let error { g_error_free(error) }
+            if let error {
+                fputs("Tray interface setup failed: \(String(cString: error.pointee.message))\n", stderr)
+                g_error_free(error)
+            }
             return
         }
         defer { g_dbus_node_info_unref(nodeInfo) }
@@ -192,7 +213,10 @@ final class TrayIcon {
             nil,
             &error
         )
-        if let error { g_error_free(error) }
+        if let error {
+            fputs("Tray object registration failed: \(String(cString: error.pointee.message))\n", stderr)
+            g_error_free(error)
+        }
     }
 
     private func registerWithWatcher() {
@@ -320,8 +344,7 @@ final class TrayIcon {
         // Called at least once a minute; don't rewrite and reload an unchanged icon.
         let key = "\(value)|\(arrow)|\(delta ?? "")|\(color)"
         guard key != lastIconKey else { return }
-        iconCounter += 1
-        let iconName = "dexbar-\(iconCounter)"
+        let iconName = "dexbar-\(iconCounter + 1)"
         let svgFile  = iconDir.appendingPathComponent("\(iconName).svg")
         let sz = iconSize
 
@@ -361,9 +384,15 @@ final class TrayIcon {
             """
         }
 
-        // Remember it only if the write worked, so a failed write is tried again.
-        let written: Void? = try? svg.write(to: svgFile, atomically: true, encoding: .utf8)
-        lastIconKey = written == nil ? nil : key
+        // On failure keep showing the previous icon; the next update tries again.
+        do {
+            try svg.write(to: svgFile, atomically: true, encoding: .utf8)
+        } catch {
+            fputs("Tray icon couldn't be written: \(error)\n", stderr)
+            return
+        }
+        lastIconKey = key
+        iconCounter += 1
 
         currentIconName = iconName
         emitNewIcon()

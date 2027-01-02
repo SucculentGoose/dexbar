@@ -430,15 +430,38 @@ public class GlucoseMonitor : IDisposable
 
     /// <summary>
     /// Shows a failed connection attempt as an error and raises the stale-data
-    /// alert if the last known reading is too old.
+    /// alert if the last known reading is too old. When no retry will follow, says
+    /// that monitoring stopped instead, as a second balloon would replace the first.
     /// </summary>
-    public void ReportConnectFailure(string message) =>
+    public void ReportConnectFailure(string message, bool monitoringStopped = false) =>
         PostToUi(() =>
         {
             State = new MonitorState.Error(message);
             NotifyUpdate();
-            EvaluateStaleAlert();
+            if (monitoringStopped)
+                OnAlert?.Invoke("DexBar stopped monitoring", $"{message} Reconnect in Settings.");
+            else
+                EvaluateStaleAlert();
         });
+
+    // Last failure written to the log, so a long outage doesn't repeat it on every poll.
+    private string? _loggedFailure;
+
+    /// <summary>Writes a failed login or poll to the log, once until it changes.</summary>
+    public void LogFailure(string context, Exception ex)
+    {
+        var failure = $"{context}: {ex.Message} {ex.InnerException?.Message}";
+        if (failure == _loggedFailure) return;
+        _loggedFailure = failure;
+        System.Diagnostics.Trace.WriteLine($"{DateTime.Now:s} {context} failed: {ex}");
+    }
+
+    private void LogRecovery()
+    {
+        if (_loggedFailure is null) return;
+        _loggedFailure = null;
+        System.Diagnostics.Trace.WriteLine($"{DateTime.Now:s} Readings are arriving again.");
+    }
 
     // -------------------------------------------------------------------------
     // Timer scheduling
@@ -511,6 +534,7 @@ public class GlucoseMonitor : IDisposable
         }
         catch (Exception ex)
         {
+            LogFailure("Poll timer", ex);
             PostToUi(() =>
             {
                 State = new MonitorState.Error(ex.Message);
@@ -612,6 +636,7 @@ public class GlucoseMonitor : IDisposable
                         ? "Too many login attempts, try again later."
                         : "Dexcom rejected the saved password — reconnect in Settings.";
                     if (_service != service) return false;
+                    LogFailure("Login", authEx);
 
                     // Retrying a rejected password only risks locking the Dexcom account.
                     // Stop polling until the user reconnects in Settings.
@@ -630,6 +655,7 @@ public class GlucoseMonitor : IDisposable
                 }
                 catch (Exception retryEx)
                 {
+                    LogFailure("Poll after re-login", retryEx);
                     _rateLimited = retryEx is DexcomException { ErrorType: DexcomErrorType.RateLimited };
                     CountFailedPoll(service, isManual);
                     PostToUi(() =>
@@ -643,6 +669,7 @@ public class GlucoseMonitor : IDisposable
             }
             catch (Exception ex)
             {
+                LogFailure("Poll", ex);
                 _rateLimited = ex is DexcomException { ErrorType: DexcomErrorType.RateLimited };
                 CountFailedPoll(service, isManual);
                 PostToUi(() =>
@@ -661,6 +688,7 @@ public class GlucoseMonitor : IDisposable
             // so don't mark it live or alert again on an old stored reading.
             if (fetched.Count == 0)
             {
+                LogFailure("Poll", new InvalidOperationException("No recent readings"));
                 // Keep backing off, as for any poll without a new reading.
                 if (!isManual)
                     _consecutiveStalePolls++;
@@ -672,6 +700,7 @@ public class GlucoseMonitor : IDisposable
                 return false;
             }
 
+            LogRecovery();
             var merged = MergeReadings(fetched, out var added);
             if (added > 0)
                 SaveReadingsToDisk(merged);

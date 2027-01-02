@@ -34,6 +34,7 @@ PlasmoidItem {
     property string _memPass: ""
     property string _memRegion: "US"
     property string _historyAccount: ""      // account the readings in memory belong to
+    property var _monitoringSinceMs: 0       // first login attempt, for the alert before any reading
 
     // ── Update state ───────────────────────────────────────────────────────
     // "idle" | "available" | "installing" | "installed" | "failed"
@@ -253,6 +254,7 @@ PlasmoidItem {
         root._memUser = username
         root._memPass = password
         root._memRegion = region
+        if (!root._monitoringSinceMs) root._monitoringSinceMs = Date.now()
         root._baseUrl = Dexcom.BASE_URLS[region] || Dexcom.BASE_URLS["US"]
         // _initialFetchDone is left alone so re-logins after an expired session fetch
         // only new readings; disconnect() resets it.
@@ -289,6 +291,7 @@ PlasmoidItem {
                             root._stalePolls = 0
                             root._lastAlertMs = ({})
                             root._initialFetchDone = false
+                            root._monitoringSinceMs = Date.now()
                         }
                         root._historyAccount = account
                         root.fetchReadings()
@@ -374,6 +377,7 @@ PlasmoidItem {
         root._initialFetchDone = false
         root._memUser = ""
         root._memPass = ""
+        root._monitoringSinceMs = 0
         pollTimer.stop()
     }
 
@@ -585,13 +589,19 @@ PlasmoidItem {
     // No new readings for a while (15 min cooldown)
     function _checkStaleAlert() {
         const reading = root.currentReading
-        if (!Plasmoid.configuration.enableAlerts || !reading) return
-        if (!Dexcom.isStale(reading.timestampMs)) return
+        if (!Plasmoid.configuration.enableAlerts) return
         const now = Date.now()
+        if (reading) {
+            if (!Dexcom.isStale(reading.timestampMs)) return
+        } else if (!root._monitoringSinceMs || now - root._monitoringSinceMs <= 20 * 60 * 1000) {
+            return
+        }
         if (now - (root._lastAlertMs["staleData"] || 0) < 15 * 60 * 1000) return
 
         root._lastAlertMs["staleData"] = now
-        staleNotification.text = "Last reading was " + Dexcom.minutesAgo(reading.timestampMs) + " minutes ago."
+        staleNotification.text = reading
+            ? "Last reading was " + Dexcom.minutesAgo(reading.timestampMs) + " minutes ago."
+            : "DexBar hasn't received any readings since it started."
         staleNotification.sendEvent()
     }
 }

@@ -11,6 +11,7 @@ final class SettingsWindow {
     private weak var monitor: GlucoseMonitorLinux?
     /// Bumped by Connect and Sign Out, so a Connect still waiting for the keyring gives up.
     private var connectAttempt = 0
+    private var noTrayFound = false
 
     // Account tab
     private var usernameEntry: GWidget?
@@ -52,6 +53,17 @@ final class SettingsWindow {
         gtk_window_present(asWindow(win))
     }
 
+    /// Opens the window and explains why there is no tray icon.
+    func showNoTrayNotice() {
+        noTrayFound = true
+        // Reloading an open window would discard what the user is choosing.
+        if gtk_widget_is_visible(window) != 0 {
+            updateStatus()
+        } else {
+            show()
+        }
+    }
+
     func updateStatus() {
         guard let monitor else { return }
         var status = monitor.state.statusText
@@ -60,6 +72,14 @@ final class SettingsWindow {
         }
         if monitor.passwordNotRemoved {
             status += "\nPassword couldn't be removed from the keyring"
+        }
+#if canImport(CLibNotify)
+        if LinuxNotificationManager.shared.deliveryFailed {
+            status += "\nNotifications aren't working, alerts can't be shown"
+        }
+#endif
+        if noTrayFound {
+            status += "\nNo system tray was found.\nOn GNOME, install an AppIndicator extension."
         }
         gtk_label_set_text(asLabel(connectionStatusLabel), status)
     }

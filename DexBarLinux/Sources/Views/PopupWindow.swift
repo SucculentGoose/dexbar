@@ -12,6 +12,7 @@ final class PopupWindow {
 
     // Header labels
     private var staleBar: GWidget?
+    private var notifyBar: GWidget?
     private var valueLabel: GWidget?
     private var trendLabel: GWidget?
     private var statusBadge: GWidget?
@@ -143,9 +144,25 @@ final class PopupWindow {
         gtk_widget_set_margin_top(staleBar, 6)
         gtk_widget_set_margin_bottom(staleBar, 6)
         gtkBoxAppend(vbox, staleBar)
+
+        notifyBar = gtkBox(orientation: GTK_ORIENTATION_HORIZONTAL, spacing: 6)
+        gtkAddClass(notifyBar, "stale-bar")
+        gtkBoxAppend(notifyBar, gtkLabel("⚠"))
+        gtkBoxAppend(notifyBar, gtkLabel("Notifications aren't working,\nalerts can't be shown"))
+        gtk_widget_set_margin_start(notifyBar, 12)
+        gtk_widget_set_margin_end(notifyBar, 12)
+        gtk_widget_set_margin_top(notifyBar, 6)
+        gtk_widget_set_margin_bottom(notifyBar, 6)
+        gtk_widget_set_visible(notifyBar, 0)
+        gtkBoxAppend(vbox, notifyBar)
     }
 
     private func updateStaleBar() {
+#if canImport(CLibNotify)
+        if let bar = notifyBar {
+            gtk_widget_set_visible(bar, LinuxNotificationManager.shared.deliveryFailed ? 1 : 0)
+        }
+#endif
         guard let monitor, let bar = staleBar else { return }
         if monitor.isStale {
             gtk_widget_set_visible(bar, 1)

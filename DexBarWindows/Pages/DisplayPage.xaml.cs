@@ -126,7 +126,26 @@ public partial class DisplayPage : System.Windows.Controls.Page
     private void TglLaunchAtLogin_Toggled(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
-        SetStartupRegistration(TglLaunchAtLogin.IsChecked == true);
+        try
+        {
+            SetStartupRegistration(TglLaunchAtLogin.IsChecked == true);
+            TxtLaunchAtLoginError.Visibility = Visibility.Collapsed;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.WriteLine($"Failed to change launch at login: {ex}");
+            TxtLaunchAtLoginError.Visibility = Visibility.Visible;
+
+            // Show the real state again; _loading stops this handler from re-entering.
+            _loading = true;
+            try { TglLaunchAtLogin.IsChecked = IsRegisteredForStartup(); }
+            catch (Exception readEx)
+            {
+                System.Diagnostics.Trace.WriteLine($"Failed to read launch at login: {readEx}");
+                TglLaunchAtLogin.IsChecked = false;
+            }
+            _loading = false;
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -200,14 +219,13 @@ public partial class DisplayPage : System.Windows.Controls.Page
 
     private static void SetStartupRegistration(bool enable)
     {
-        using var key = Registry.CurrentUser.OpenSubKey(StartupRegKey, writable: true);
-        if (key is null) return;
+        using var key = Registry.CurrentUser.CreateSubKey(StartupRegKey);
 
         if (enable)
         {
-            var exePath = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName;
-            if (exePath is not null)
-                key.SetValue(AppName, $"\"{exePath}\"");
+            var exePath = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName
+                ?? throw new InvalidOperationException("The program path is unknown.");
+            key.SetValue(AppName, $"\"{exePath}\"");
         }
         else
         {

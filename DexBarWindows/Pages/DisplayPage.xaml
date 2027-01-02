@@ -109,6 +109,10 @@
                         <TextBlock Text="Launch at login" FontSize="13" Foreground="#F0F0F2" />
                         <TextBlock Text="Start DexBar automatically when you log in to Windows"
                                    FontSize="11" Foreground="#A0A0A8" TextWrapping="Wrap" />
+                        <TextBlock x:Name="TxtLaunchAtLoginError"
+                                   Text="Couldn't change launch at login"
+                                   FontSize="11" Foreground="#FF453A" TextWrapping="Wrap"
+                                   Visibility="Collapsed" />
                     </StackPanel>
                 </ui:CardControl.Header>
                 <ui:ToggleSwitch x:Name="TglLaunchAtLogin"

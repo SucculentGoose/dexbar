@@ -219,6 +219,7 @@ public class TrayManager : IDisposable
                 }
                 catch (DexcomException ex) when (ex.ErrorType == DexcomErrorType.InvalidCredentials)
                 {
+                    _monitor.LogFailure("Startup login", ex);
                     if (_monitor.SuccessfulStarts == startsBefore)
                     {
                         _monitor.ReportConnectFailure("Dexcom rejected the saved password — reconnect in Settings.");
@@ -228,6 +229,7 @@ public class TrayManager : IDisposable
                 }
                 catch (DexcomException ex) when (ex.ErrorType == DexcomErrorType.RateLimited)
                 {
+                    _monitor.LogFailure("Startup login", ex);
                     if (_monitor.SuccessfulStarts != startsBefore) return;
 
                     var delay = Math.Max(
@@ -241,12 +243,17 @@ public class TrayManager : IDisposable
                 catch (DexcomException ex) when (ex.ErrorType == DexcomErrorType.TooManyAttempts)
                 {
                     // Retrying a lockout only prolongs it; wait for the user to reconnect.
+                    _monitor.LogFailure("Startup login", ex);
                     if (_monitor.SuccessfulStarts == startsBefore)
-                        _monitor.ReportConnectFailure(ex.Message);
+                    {
+                        _monitor.ReportConnectFailure(ex.Message, monitoringStopped: true);
+                        System.Windows.Application.Current.Dispatcher.Invoke(OpenSettings);
+                    }
                     return;
                 }
-                catch
+                catch (Exception ex)
                 {
+                    _monitor.LogFailure("Startup login", ex);
                     if (_monitor.SuccessfulStarts != startsBefore) return;
 
                     var delay = AutoStartRetryDelaysMs[Math.Min(attempt, AutoStartRetryDelaysMs.Length - 1)];
@@ -256,9 +263,10 @@ public class TrayManager : IDisposable
                 }
             }
         }
-        catch
+        catch (Exception ex)
         {
             // Never let this fire-and-forget loop surface as an unobserved task exception.
+            System.Diagnostics.Trace.WriteLine($"Startup login failed: {ex}");
         }
     }
 
